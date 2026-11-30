@@ -51,11 +51,22 @@ export default function SuperAdminPortal({ onNavigate }) {
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastMessage, setBroadcastMessage] = useState('');
 
-  // Calculations for KPIs
+  // Calculations for KPIs strictly from live Firestore records
   const totalMadrasas = madrasas.length;
   const activePortals = madrasas.filter(m => m.status === 'Active').length;
-  const networkStudents = students.length;
-  const networkTeachers = teachers.length;
+
+  // Active registered madrasa codes set
+  const registeredMadrasaCodes = new Set(madrasas.map(m => m.code));
+
+  // Network Students: strictly valid students belonging to registered madrasas, excluding removed
+  const networkStudents = students.filter(s =>
+    s && registeredMadrasaCodes.has(s.madrasa_code) && s.status !== 'Removed'
+  ).length;
+
+  // Network Teachers: strictly approved faculty belonging to registered madrasas, excluding removed
+  const networkTeachers = teachers.filter(t =>
+    t && registeredMadrasaCodes.has(t.madrasa_code) && t.approvalStatus === 'Approved' && t.status !== 'Removed'
+  ).length;
 
   // Filter Madrasas
   const filteredMadrasas = madrasas.filter(m => {
@@ -314,8 +325,8 @@ export default function SuperAdminPortal({ onNavigate }) {
             {/* Madrasas Cards Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {filteredMadrasas.map((madrasa) => {
-                const madrasaStudents = students.filter(s => s.madrasa_code === madrasa.code);
-                const madrasaTeachers = teachers.filter(t => t.madrasa_code === madrasa.code && t.approvalStatus === 'Approved');
+                const madrasaStudents = students.filter(s => s.madrasa_code === madrasa.code && s.status !== 'Removed');
+                const madrasaTeachers = teachers.filter(t => t.madrasa_code === madrasa.code && t.approvalStatus === 'Approved' && t.status !== 'Removed');
                 const isSuspended = madrasa.status === 'Suspended';
 
                 return (

@@ -56,13 +56,14 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   const todayStr = new Date().toISOString().split('T')[0];
   const [selectedDate, setSelectedDate] = useState(todayStr);
 
-  // Filter students belonging to this class & division
+  // Filter students belonging to this class & division, excluding removed
   const classStudents = students.filter(s => {
     const matchMadrasa = s.madrasa_code === madrasaCode;
     const matchClass = (s.class_name || '').toLowerCase() === (activeClass?.class_name || '').toLowerCase();
     const sDiv = (s.division || 'None').toLowerCase();
     const tDiv = (activeClass?.division || 'None').toLowerCase();
-    return matchMadrasa && matchClass && sDiv === tDiv;
+    const notRemoved = s.status !== 'Removed';
+    return matchMadrasa && matchClass && sDiv === tDiv && notRemoved;
   });
 
   // Pending student requests for this class

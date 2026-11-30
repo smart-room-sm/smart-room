@@ -31,12 +31,12 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
   // Dedicated class/division window selection for Students view (null = show assigned class grid)
   const [selectedClassKey, setSelectedClassKey] = useState(null);
 
-  // Filter isolated data for this madrasa
-  const madrasaTeachers = teachers.filter(t => t.madrasa_code === madrasa.code);
+  // Filter isolated data for this madrasa, strictly excluding removed records
+  const madrasaTeachers = teachers.filter(t => t.madrasa_code === madrasa.code && t.status !== 'Removed');
   const pendingTeachers = madrasaTeachers.filter(t => t.approvalStatus === 'Pending');
   const activeTeachers = madrasaTeachers.filter(t => t.approvalStatus === 'Approved');
 
-  const madrasaStudents = students.filter(s => s.madrasa_code === madrasa.code);
+  const madrasaStudents = students.filter(s => s.madrasa_code === madrasa.code && s.status !== 'Removed');
   const approvedStudents = madrasaStudents.filter(s => s.approvalStatus === 'Approved');
 
   // Today attendance stats

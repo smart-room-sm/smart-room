@@ -34,316 +34,8 @@ export function DataProvider({ children }) {
     }, 4000);
   };
 
-  // Seed sample data ONLY if the madrasas collection is completely empty
-  const checkAndSeedData = async () => {
-    try {
-      const madrasasSnap = await getDocs(collection(db, 'madrasas'));
-      if (madrasasSnap.empty) {
-        console.log('[SMART ROOM] Madrasas collection empty. Initializing clean initial seed data...');
-
-        // 1. Madrasa SKZ7714
-        const madrasa1Ref = doc(db, 'madrasas', 'SKZ7714');
-        await setDoc(madrasa1Ref, {
-          code: 'SKZ7714',
-          name: 'Darul Huda Islamic Academy',
-          district: 'Malappuram',
-          sadar_name: 'Sayyid Munavvar Ali Shihab',
-          phone: '+91 98460 12345',
-          plan: 'Premium Enterprise',
-          expiry_date: '2027-12-31',
-          student_limit: 500,
-          teacher_limit: 30,
-          admin_username: 'admin_skz',
-          admin_password: 'admin123',
-          status: 'Active',
-          fee_collection_rate: 92,
-          created_at: new Date().toISOString()
-        });
-
-        // 2. Madrasa KNR5521
-        const madrasa2Ref = doc(db, 'madrasas', 'KNR5521');
-        await setDoc(madrasa2Ref, {
-          code: 'KNR5521',
-          name: 'Markaz Higher Sharia Academy',
-          district: 'Kozhikode',
-          sadar_name: 'Usthad K.V. Hamza Musliyar',
-          phone: '+91 98471 67890',
-          plan: 'Standard Growth',
-          expiry_date: '2026-11-15',
-          student_limit: 350,
-          teacher_limit: 20,
-          admin_username: 'admin_knr',
-          admin_password: 'admin123',
-          status: 'Active',
-          fee_collection_rate: 88,
-          created_at: new Date().toISOString()
-        });
-
-        // 3. Teachers for SKZ7714
-        const t1Ref = doc(db, 'teachers', 'TCH_SKZ_01');
-        await setDoc(t1Ref, {
-          madrasa_code: 'SKZ7714',
-          name: 'Usthad Abdul Rasheed Al-Qasimi',
-          father_name: 'Muhammad Musliyar',
-          phone: '+91 94471 22334',
-          classes: [
-            { class_name: 'Class 5', division: 'A' },
-            { class_name: 'Class 6', division: 'A' }
-          ],
-          approvalStatus: 'Approved',
-          status: 'Active',
-          created_at: new Date().toISOString()
-        });
-
-        const t2Ref = doc(db, 'teachers', 'TCH_SKZ_02');
-        await setDoc(t2Ref, {
-          madrasa_code: 'SKZ7714',
-          name: 'Usthad Sayyid Zainul Abideen',
-          father_name: 'Sayyid Umar Ali',
-          phone: '+91 94472 99887',
-          classes: [
-            { class_name: 'Class 7', division: 'B' }
-          ],
-          approvalStatus: 'Approved',
-          status: 'Active',
-          created_at: new Date().toISOString()
-        });
-
-        // Pending Usthad to demonstrate Sadar Usthad approval queue
-        const tPendingRef = doc(db, 'teachers', 'TCH_SKZ_PENDING');
-        await setDoc(tPendingRef, {
-          madrasa_code: 'SKZ7714',
-          name: 'Usthad Faisal Ahsani',
-          father_name: 'Sulaiman Haji',
-          phone: '+91 98463 33445',
-          classes: [
-            { class_name: 'Class 4', division: 'A' }
-          ],
-          approvalStatus: 'Pending',
-          status: 'Pending',
-          created_at: new Date().toISOString()
-        });
-
-        // 4. Students for Class 5 Division A (SKZ7714)
-        // Strict boys then girls sorting
-        const sampleStudents = [
-          {
-            id: 'STU_SKZ_001',
-            madrasa_code: 'SKZ7714',
-            name: 'Ahmad Bilal',
-            parent_name: 'Bilal Haji',
-            phone: '+91 98470 11111',
-            gender: 'Boy',
-            class_name: 'Class 5',
-            division: 'A',
-            roll_number: 1,
-            usthad_id: 'TCH_SKZ_01',
-            approvalStatus: 'Approved',
-            status: 'Active',
-            created_at: new Date().toISOString()
-          },
-          {
-            id: 'STU_SKZ_002',
-            madrasa_code: 'SKZ7714',
-            name: 'Muhammad Fayiz',
-            parent_name: 'Abdul Majeed',
-            phone: '+91 98470 22222',
-            gender: 'Boy',
-            class_name: 'Class 5',
-            division: 'A',
-            roll_number: 2,
-            usthad_id: 'TCH_SKZ_01',
-            approvalStatus: 'Approved',
-            status: 'Active',
-            created_at: new Date().toISOString()
-          },
-          {
-            id: 'STU_SKZ_003',
-            madrasa_code: 'SKZ7714',
-            name: 'Zainul Abid',
-            parent_name: 'Hassan Kutty',
-            phone: '+91 98470 55555',
-            gender: 'Boy',
-            class_name: 'Class 5',
-            division: 'A',
-            roll_number: 3,
-            usthad_id: 'TCH_SKZ_01',
-            approvalStatus: 'Approved',
-            status: 'Active',
-            created_at: new Date().toISOString()
-          },
-          {
-            id: 'STU_SKZ_004',
-            madrasa_code: 'SKZ7714',
-            name: 'Amina Fathima',
-            parent_name: 'Shamsudheen',
-            phone: '+91 98470 33333',
-            gender: 'Girl',
-            class_name: 'Class 5',
-            division: 'A',
-            roll_number: 1,
-            usthad_id: 'TCH_SKZ_01',
-            approvalStatus: 'Approved',
-            status: 'Active',
-            created_at: new Date().toISOString()
-          },
-          {
-            id: 'STU_SKZ_005',
-            madrasa_code: 'SKZ7714',
-            name: 'Mariyam Najiya',
-            parent_name: 'Ibrahim Kutty',
-            phone: '+91 98470 44444',
-            gender: 'Girl',
-            class_name: 'Class 5',
-            division: 'A',
-            roll_number: 2,
-            usthad_id: 'TCH_SKZ_01',
-            approvalStatus: 'Approved',
-            status: 'Active',
-            created_at: new Date().toISOString()
-          },
-          {
-            id: 'STU_SKZ_006',
-            madrasa_code: 'SKZ7714',
-            name: 'Ayisha Rida',
-            parent_name: 'Ali Akbar',
-            phone: '+91 98470 66666',
-            gender: 'Girl',
-            class_name: 'Class 5',
-            division: 'A',
-            roll_number: 3,
-            usthad_id: 'TCH_SKZ_01',
-            approvalStatus: 'Approved',
-            status: 'Active',
-            created_at: new Date().toISOString()
-          },
-          // Pending student waiting for Usthad to accept
-          {
-            id: 'STU_SKZ_PENDING_01',
-            madrasa_code: 'SKZ7714',
-            name: 'Salmanul Faris',
-            parent_name: 'Musthafa K.',
-            phone: '+91 98470 77777',
-            gender: 'Boy',
-            class_name: 'Class 5',
-            division: 'A',
-            roll_number: 4,
-            usthad_id: 'TCH_SKZ_01',
-            approvalStatus: 'Pending Usthad Approval',
-            status: 'Pending',
-            created_at: new Date().toISOString()
-          }
-        ];
-
-        for (const s of sampleStudents) {
-          await setDoc(doc(db, 'students', s.id), s);
-        }
-
-        // 5. Today's Date in YYYY-MM-DD
-        const todayStr = new Date().toISOString().split('T')[0];
-
-        // Seed sample attendance for today
-        const sampleAttendance = [
-          { student_id: 'STU_SKZ_001', madrasa_code: 'SKZ7714', class_name: 'Class 5', division: 'A', date: todayStr, status: 'Present' },
-          { student_id: 'STU_SKZ_002', madrasa_code: 'SKZ7714', class_name: 'Class 5', division: 'A', date: todayStr, status: 'Present' },
-          { student_id: 'STU_SKZ_003', madrasa_code: 'SKZ7714', class_name: 'Class 5', division: 'A', date: todayStr, status: 'Absent' },
-          { student_id: 'STU_SKZ_004', madrasa_code: 'SKZ7714', class_name: 'Class 5', division: 'A', date: todayStr, status: 'Present' },
-          { student_id: 'STU_SKZ_005', madrasa_code: 'SKZ7714', class_name: 'Class 5', division: 'A', date: todayStr, status: 'Present' },
-          { student_id: 'STU_SKZ_006', madrasa_code: 'SKZ7714', class_name: 'Class 5', division: 'A', date: todayStr, status: 'Present' }
-        ];
-
-        for (const att of sampleAttendance) {
-          await addDoc(collection(db, 'attendance'), att);
-        }
-
-        // 6. Ibadah Records for today
-        const sampleIbadah = [
-          {
-            student_id: 'STU_SKZ_001',
-            madrasa_code: 'SKZ7714',
-            date: todayStr,
-            fajr: true,
-            dhuhr: true,
-            asr: true,
-            maghrib: true,
-            isha: true,
-            quran_pages: 6,
-            azkar: true,
-            score: 98,
-            streak: 14,
-            submitted: true
-          },
-          {
-            student_id: 'STU_SKZ_004',
-            madrasa_code: 'SKZ7714',
-            date: todayStr,
-            fajr: true,
-            dhuhr: true,
-            asr: true,
-            maghrib: true,
-            isha: false,
-            quran_pages: 4,
-            azkar: true,
-            score: 86,
-            streak: 9,
-            submitted: true
-          }
-        ];
-
-        for (const ib of sampleIbadah) {
-          await addDoc(collection(db, 'ibadah_records'), ib);
-        }
-
-        // 7. Homework
-        const hwRef = doc(db, 'homework', 'HW_SKZ_01');
-        await setDoc(hwRef, {
-          madrasa_code: 'SKZ7714',
-          class_name: 'Class 5',
-          division: 'A',
-          usthad_id: 'TCH_SKZ_01',
-          title: 'Surah Al-Mulk Verses 1-10 Hifz',
-          subject: 'Hifz & Tajweed',
-          description: 'Recite with proper Makharij and learn word meanings of verses 1 to 5.',
-          due_date: 'Tomorrow morning 7:30 AM',
-          status: 'Active',
-          submissions_count: 5,
-          total_count: 6,
-          created_at: new Date().toISOString()
-        });
-
-        // 8. Leave requests
-        const leaveRef = doc(db, 'leave_requests', 'LR_SKZ_01');
-        await setDoc(leaveRef, {
-          madrasa_code: 'SKZ7714',
-          student_id: 'STU_SKZ_003',
-          student_name: 'Zainul Abid',
-          class_name: 'Class 5',
-          division: 'A',
-          reason: 'Family function in hometown (2 days leave)',
-          start_date: todayStr,
-          end_date: todayStr,
-          status: 'Pending',
-          created_at: new Date().toISOString()
-        });
-
-        // 9. Announcements
-        const annRef = doc(db, 'announcements', 'ANN_01');
-        await setDoc(annRef, {
-          madrasa_code: 'ALL',
-          title: 'SMART ROOM Cloud Sync Active',
-          message: 'Welcome to SMART ROOM. Real-time Cloud Firestore synchronization is active across all devices.',
-          priority: 'High',
-          created_at: new Date().toISOString()
-        });
-
-        console.log('[SMART ROOM] Initial seed complete.');
-      } else {
-        console.log('[SMART ROOM] Madrasas already present in Firestore. Skipping seed.');
-      }
-    } catch (err) {
-      console.error('[SMART ROOM] Seed error:', err);
-    }
-  };
+  // Live Firestore mode: mock seeding disabled
+  const checkAndSeedData = async () => {};
 
   // Attach real-time listeners (onSnapshot) to all collections
   useEffect(() => {
@@ -366,19 +58,35 @@ export function DataProvider({ children }) {
           })
         );
 
-        // 2. Teachers
+        // 2. Teachers - deduplicated & non-removed
         unsubs.push(
           onSnapshot(collection(db, 'teachers'), (snapshot) => {
-            const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-            setTeachers(list);
+            const docMap = new Map();
+            snapshot.docs.forEach(docSnap => {
+              const data = docSnap.data();
+              if (data && data.status !== 'Removed') {
+                docMap.set(docSnap.id, { id: docSnap.id, ...data });
+              }
+            });
+            setTeachers(Array.from(docMap.values()));
+          }, (err) => {
+            console.error('Firestore teachers listener error:', err);
           })
         );
 
-        // 3. Students
+        // 3. Students - deduplicated & non-removed
         unsubs.push(
           onSnapshot(collection(db, 'students'), (snapshot) => {
-            const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-            setStudents(list);
+            const docMap = new Map();
+            snapshot.docs.forEach(docSnap => {
+              const data = docSnap.data();
+              if (data && data.status !== 'Removed') {
+                docMap.set(docSnap.id, { id: docSnap.id, ...data });
+              }
+            });
+            setStudents(Array.from(docMap.values()));
+          }, (err) => {
+            console.error('Firestore students listener error:', err);
           })
         );
 
@@ -469,8 +177,26 @@ export function DataProvider({ children }) {
 
   const deleteMadrasa = async (id) => {
     try {
-      await deleteDoc(doc(db, 'madrasas', id));
-      showToast('Madrasa removed.');
+      const targetMadrasa = madrasas.find(m => m.id === id || m.code === id);
+      const targetCode = targetMadrasa?.code || id;
+      const targetId = targetMadrasa?.id || id;
+
+      // 1. Delete madrasa document
+      await deleteDoc(doc(db, 'madrasas', targetId));
+
+      // 2. Cascade delete all associated students, teachers, attendance, homework, leave_requests, ibadah_records
+      const collectionsToClean = ['students', 'teachers', 'attendance', 'homework', 'leave_requests', 'ibadah_records'];
+      for (const colName of collectionsToClean) {
+        const snap = await getDocs(collection(db, colName));
+        for (const docSnap of snap.docs) {
+          const data = docSnap.data();
+          if (data && (data.madrasa_code === targetCode || data.madrasa_code === targetId || data.madrasaId === targetId)) {
+            await deleteDoc(doc(db, colName, docSnap.id));
+          }
+        }
+      }
+
+      showToast(`Madrasa ${targetMadrasa?.name || targetCode} and all associated records removed.`);
       return { success: true };
     } catch (err) {
       showToast(err.message, 'error');
