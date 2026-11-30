@@ -105,13 +105,17 @@ function AppContent() {
 
   const handleAdminLogout = () => {
     if (routeState.madrasa) {
-      const updated = { ...authenticatedAdmins, [routeState.madrasa]: false };
+      const code = routeState.madrasa;
+      const updated = { ...authenticatedAdmins, [code]: false };
       setAuthenticatedAdmins(updated);
       try {
         sessionStorage.setItem('smart_room_admins', JSON.stringify(updated));
       } catch (e) {
         console.error(e);
       }
+      // Return to Madrasa Admin Login Gate for this institution so Sadar Usthad never sees Super Admin
+      navigateTo({ view: 'madrasa_admin', madrasaCode: code });
+      return;
     }
     navigateTo({ view: 'superadmin' });
   };
