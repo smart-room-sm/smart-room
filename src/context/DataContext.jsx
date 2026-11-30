@@ -264,20 +264,25 @@ export function DataProvider({ children }) {
   // 3. Students
   const registerStudent = async (data) => {
     try {
+      const dataClassNum = (data.class_name || '').replace(/^Class\s*/i, '').trim().toLowerCase();
+      const sDiv = (data.division || 'None').trim().toLowerCase();
+
       // Find matching Usthad for this Madrasa, Class, and Division
       const assignedTeacher = teachers.find(t => 
         t.madrasa_code === data.madrasa_code &&
-        t.approvalStatus === 'Approved' &&
-        t.classes?.some(c => 
-          c.class_name.toLowerCase() === data.class_name.toLowerCase() &&
-          (c.division || 'None').toLowerCase() === (data.division || 'None').toLowerCase()
-        )
-      );
+        (t.approvalStatus === 'Approved' || t.status === 'Active') &&
+        t.classes?.some(c => {
+          const cNum = (c.class_name || '').replace(/^Class\s*/i, '').trim().toLowerCase();
+          const matchClass = cNum === dataClassNum || (c.class_name || '').trim().toLowerCase() === (data.class_name || '').trim().toLowerCase();
+          const cDiv = (c.division || 'None').trim().toLowerCase();
+          return matchClass && (sDiv === cDiv || (cDiv === 'none' && (sDiv === '' || sDiv === 'none')));
+        })
+      ) || (data.usthad_id ? teachers.find(t => t.id === data.usthad_id) : null);
 
       const studentData = {
         ...data,
         roll_number: Number(data.roll_number) || 1,
-        usthad_id: assignedTeacher ? assignedTeacher.id : null,
+        usthad_id: assignedTeacher ? assignedTeacher.id : (data.usthad_id || null),
         approvalStatus: 'Pending Usthad Approval',
         status: 'Pending',
         created_at: new Date().toISOString()

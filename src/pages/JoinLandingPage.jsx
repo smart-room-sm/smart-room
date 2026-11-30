@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useData } from '../context/DataContext';
 import { BrandLogo } from '../components/BrandLogo';
 import {
@@ -57,14 +57,95 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
     { class_name: 'Class 5', division: 'A' }
   ]);
 
+  // Filter teachers belonging to this madrasa (excluding removed)
+  const madrasaTeachers = teachers.filter(t => 
+    (t.madrasa_code || '').trim().toUpperCase() === (madrasaCode || '').trim().toUpperCase() &&
+    t.status !== 'Removed'
+  );
+
+  // Collect all unique class assignments with their assigned Usthad
+  const usthadClassAssignments = [];
+  madrasaTeachers.forEach(tch => {
+    (tch.classes || []).forEach(c => {
+      if (!c || !c.class_name) return;
+      const rawClass = c.class_name.trim();
+      const rawDiv = (c.division || 'None').trim();
+      const classNum = rawClass.replace(/^Class\s*/i, '').trim();
+      const normalizedClass = classNum ? `Class ${classNum}` : rawClass;
+      const normalizedDiv = (!rawDiv || rawDiv.toLowerCase() === 'none') ? 'None' : rawDiv.toUpperCase();
+
+      usthadClassAssignments.push({
+        teacherId: tch.id,
+        teacherName: tch.name,
+        teacherPhone: tch.phone,
+        class_name: normalizedClass,
+        raw_class: rawClass,
+        class_number: classNum || rawClass,
+        division: normalizedDiv,
+        approvalStatus: tch.approvalStatus
+      });
+    });
+  });
+
+  // Unique classes assigned to Usthads in this madrasa ONLY
+  const availableClasses = Array.from(
+    new Set(usthadClassAssignments.map(a => a.class_name))
+  ).sort((a, b) => {
+    const numA = parseInt(a.replace(/\D/g, '')) || 0;
+    const numB = parseInt(b.replace(/\D/g, '')) || 0;
+    return numA - numB;
+  });
+
   // Student Registration Form State
   const [studentName, setStudentName] = useState('');
   const [parentName, setParentName] = useState('');
   const [studentPhone, setStudentPhone] = useState('');
   const [gender, setGender] = useState('Boy');
-  const [selectedClass, setSelectedClass] = useState('Class 5');
-  const [selectedDivision, setSelectedDivision] = useState('A');
+  const [selectedClass, setSelectedClass] = useState('');
+  const [selectedDivision, setSelectedDivision] = useState('None');
   const [rollNumber, setRollNumber] = useState('1');
+
+  // Unique divisions assigned for the currently selected class
+  const availableDivisions = Array.from(
+    new Set(
+      usthadClassAssignments
+        .filter(a => a.class_name.toLowerCase() === (selectedClass || '').toLowerCase())
+        .map(a => a.division)
+    )
+  ).sort((a, b) => {
+    if (a === 'None') return 1;
+    if (b === 'None') return -1;
+    return a.localeCompare(b);
+  });
+
+  // Keep selectedClass and selectedDivision synchronized with available assignments
+  useEffect(() => {
+    if (availableClasses.length > 0) {
+      if (!selectedClass || !availableClasses.includes(selectedClass)) {
+        setSelectedClass(availableClasses[0]);
+      }
+    } else {
+      setSelectedClass('');
+    }
+  }, [availableClasses.join(',')]);
+
+  useEffect(() => {
+    if (availableDivisions.length > 0) {
+      if (!selectedDivision || !availableDivisions.includes(selectedDivision)) {
+        setSelectedDivision(availableDivisions[0]);
+      }
+    } else {
+      setSelectedDivision('None');
+    }
+  }, [selectedClass, availableDivisions.join(',')]);
+
+  // Resolve assigned Usthad(s) for the selected Class and Division
+  const matchingAssignments = usthadClassAssignments.filter(a =>
+    a.class_name.toLowerCase() === (selectedClass || '').toLowerCase() &&
+    (a.division || 'None').toLowerCase() === (selectedDivision || 'None').toLowerCase()
+  );
+  const assignedUsthadNames = Array.from(new Set(matchingAssignments.map(m => m.teacherName)));
+  const assignedUsthadId = matchingAssignments[0]?.teacherId || null;
 
   // Add class for Usthad
   const handleAddClass = () => {
@@ -120,6 +201,11 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
       return;
     }
 
+    if (!selectedClass || availableClasses.length === 0) {
+      showToast('No assigned class is available to enroll. Please contact the Madrasa.', 'error');
+      return;
+    }
+
     const payload = {
       madrasa_code: madrasaCode.toUpperCase(),
       name: studentName.trim(),
@@ -127,8 +213,10 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
       phone: studentPhone.trim(),
       gender: gender,
       class_name: selectedClass,
-      division: selectedDivision,
-      roll_number: Number(rollNumber)
+      division: selectedDivision || 'None',
+      roll_number: Number(rollNumber),
+      usthad_id: assignedUsthadId || null,
+      usthad_name: assignedUsthadNames.join(', ') || null
     };
 
     const res = await registerStudent(payload);
@@ -141,7 +229,7 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
         roll_number: rollNumber,
         class_name: selectedClass,
         division: selectedDivision,
-        assignedUsthad: res.assignedTeacher
+        assignedUsthad: res.assignedTeacher || { name: assignedUsthadNames.join(', ') }
       });
     }
   };
@@ -895,17 +983,23 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {/* Class & Division Selectors - ONLY classes & divisions assigned to Usthads */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">Class *</label>
                         <select
                           value={selectedClass}
                           onChange={(e) => setSelectedClass(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium outline-none"
+                          disabled={availableClasses.length === 0}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium outline-none focus:ring-2 focus:ring-[#10B981]"
                         >
-                          {['Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'].map(c => (
-                            <option key={c} value={c}>{c}</option>
-                          ))}
+                          {availableClasses.length === 0 ? (
+                            <option value="">No Classes Assigned</option>
+                          ) : (
+                            availableClasses.map(c => (
+                              <option key={c} value={c}>{c}</option>
+                            ))
+                          )}
                         </select>
                       </div>
 
@@ -914,43 +1008,91 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                         <select
                           value={selectedDivision}
                           onChange={(e) => setSelectedDivision(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium outline-none"
+                          disabled={availableDivisions.length === 0}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium outline-none focus:ring-2 focus:ring-[#10B981]"
                         >
-                          <option value="A">Division A</option>
-                          <option value="B">Division B</option>
-                          <option value="C">Division C</option>
-                          <option value="D">Division D</option>
-                          <option value="None">No Division</option>
+                          {availableDivisions.length === 0 ? (
+                            <option value="None">No Division</option>
+                          ) : (
+                            availableDivisions.map(d => (
+                              <option key={d} value={d}>
+                                {d === 'None' ? 'No Division' : `Division ${d}`}
+                              </option>
+                            ))
+                          )}
                         </select>
-                      </div>
-
-                      {/* Class Roll Number (numeric, e.g. 1, 2, 3...) */}
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">Class Roll Number *</label>
-                        <input
-                          type="number"
-                          min="1"
-                          max="200"
-                          required
-                          placeholder="e.g. 1, 2, 3..."
-                          value={rollNumber}
-                          onChange={(e) => setRollNumber(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold text-slate-900 focus:ring-2 focus:ring-[#10B981] outline-none"
-                        />
                       </div>
                     </div>
 
-                    {/* Auto Teacher Match Note */}
-                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100 flex items-start gap-2.5">
-                      <Sparkles className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      <p className="text-[11px] text-emerald-800 leading-snug">
-                        <strong>Auto-matching active:</strong> You do not need to manually select an Usthad. The system will match {selectedClass} {selectedDivision !== 'None' ? `Div ${selectedDivision}` : ''} to the assigned teacher and deliver an approval request directly to their portal.
+                    {/* Warning if no Usthads have assigned classes in this madrasa yet */}
+                    {availableClasses.length === 0 && (
+                      <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                        <div className="flex items-center gap-2 font-bold mb-1">
+                          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span>No Classes Assigned Yet</span>
+                        </div>
+                        <p className="text-[11px] text-amber-800 leading-snug">
+                          No Usthads have registered or assigned teaching classes for {currentMadrasa?.name || madrasaCode} yet.
+                          Usthads must register and assign classes first so students can select them.
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Auto-Display Assigned Usthad Name directly ABOVE Class Roll Number */}
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 sm:p-3.5 shadow-2xs">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-[11px] font-bold text-emerald-900 uppercase tracking-wider flex items-center gap-1.5">
+                          <UserCheck className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Assigned Class Usthad</span>
+                        </span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-[#064E3B] border border-emerald-300">
+                          Auto-Assigned
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-[#064E3B] text-[#22C55E] flex items-center justify-center font-black text-sm shrink-0 shadow-xs">
+                          {assignedUsthadNames.length > 0 ? assignedUsthadNames[0].charAt(0) : 'U'}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-black text-slate-900 text-sm truncate">
+                            {assignedUsthadNames.length > 0 ? assignedUsthadNames.join(', ') : 'No Usthad Assigned for this Class & Div'}
+                          </div>
+                          <p className="text-[11px] text-emerald-800 leading-tight mt-0.5">
+                            {assignedUsthadNames.length > 0
+                              ? `Assigned faculty for ${selectedClass} ${selectedDivision !== 'None' ? `Div ${selectedDivision}` : ''}. Your enrollment will be delivered to this Usthad's portal.`
+                              : 'Please select an assigned class & division.'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Class Roll Number (numeric, e.g. 1, 2, 3...) positioned directly BELOW the indicator */}
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Class Roll Number *</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="200"
+                        required
+                        placeholder="e.g. 1, 2, 3..."
+                        value={rollNumber}
+                        onChange={(e) => setRollNumber(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold text-slate-900 focus:ring-2 focus:ring-[#10B981] outline-none"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Enter numeric roll number assigned to the student in this class (Boys 1, 2, 3... and Girls 1, 2, 3...).
                       </p>
                     </div>
 
                     <button
                       type="submit"
-                      className="w-full py-3 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 mt-4"
+                      disabled={availableClasses.length === 0}
+                      className={`w-full py-3 rounded-xl text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 mt-4 ${
+                        availableClasses.length === 0
+                          ? 'bg-slate-400 cursor-not-allowed'
+                          : 'bg-[#064E3B] hover:bg-[#042F24] cursor-pointer'
+                      }`}
                     >
                       <span>Submit Student Registration</span>
                       <ArrowRight className="w-4 h-4" />
