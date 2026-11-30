@@ -192,95 +192,96 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
 
   return (
     <div className="min-h-screen bg-[#F8FAF9] pb-24">
-      {/* Sadar Usthad Supervision Banner */}
-      {isSadarViewing && (
-        <div className="bg-gradient-to-r from-amber-600 to-amber-700 text-white px-4 py-2.5 shadow-md flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-bold">
-            <Eye className="w-4 h-4 text-amber-200" />
-            <span>Viewing as Sadar Usthad (Supervision Mode)</span>
+      {/* FIXED / STICKY TOP HEADER WRAPPER (Stays steady without wobbling or clipping) */}
+      <div className="sticky top-0 z-30 shadow-lg">
+        {/* Sadar Usthad Supervision Banner */}
+        {isSadarViewing && (
+          <div className="bg-gradient-to-r from-amber-600 to-amber-700 text-white px-4 py-2 shadow-sm flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2 font-bold">
+              <Eye className="w-4 h-4 text-amber-200" />
+              <span>Viewing as Sadar Usthad (Supervision Mode)</span>
+            </div>
+            <button
+              onClick={onBackToMadrasaAdmin}
+              className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-black/20 hover:bg-black/30 text-white text-xs font-bold transition cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Madrasa Admin</span>
+            </button>
           </div>
-          <button
-            onClick={onBackToMadrasaAdmin}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-black/20 hover:bg-black/30 text-white text-xs font-bold transition"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Madrasa Admin</span>
-          </button>
-        </div>
-      )}
+        )}
 
-      {/* Usthad Header */}
-      <div className="bg-gradient-to-r from-[#071326] via-[#042F24] to-[#064E3B] text-white pt-6 pb-12 px-4 sm:px-6 lg:px-8 border-b border-emerald-900/60 shadow-lg">
-        <div className="max-w-7xl mx-auto">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-14 h-14 rounded-2xl bg-[#22C55E]/20 border border-[#22C55E]/40 flex items-center justify-center text-[#22C55E] font-black text-xl shrink-0">
+        {/* Usthad Profile & Assigned Classes Bar (Assigned classes in the open space on the right) */}
+        <div className="bg-gradient-to-r from-[#071326] via-[#042F24] to-[#064E3B] text-white px-4 sm:px-6 lg:px-8 py-2.5 sm:py-3 border-b border-emerald-900/60 backdrop-blur-md">
+          <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
+            {/* Left: Usthad Identity */}
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#22C55E]/20 border border-[#22C55E]/40 flex items-center justify-center text-[#22C55E] font-black text-base sm:text-lg shrink-0">
                 {currentUsthad.name?.charAt(0) || 'U'}
               </div>
-              <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-[#22C55E] text-[10px] font-bold uppercase tracking-wider border border-emerald-500/30">
-                    Class Usthad Portal
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                  <span className="px-2 py-0.2 rounded-full bg-emerald-500/20 text-[#22C55E] text-[10px] font-bold uppercase tracking-wider border border-emerald-500/30">
+                    Class Usthad
                   </span>
-                  <span className="text-xs text-slate-300 font-mono">Madrasa: {madrasaCode}</span>
+                  <span className="text-[11px] text-slate-300 font-mono">Madrasa: {madrasaCode}</span>
                 </div>
-                <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+                <h1 className="text-sm sm:text-base font-black text-white tracking-tight truncate leading-tight">
                   {currentUsthad.name}
                 </h1>
-                <p className="text-xs text-slate-300">
-                  s/o {currentUsthad.father_name} | Phone: {currentUsthad.phone}
+                <p className="text-[11px] text-slate-300 truncate">
+                  s/o {currentUsthad.father_name} • {currentUsthad.phone}
                 </p>
               </div>
             </div>
 
-            {/* Quick Check-in button */}
-            <div className="flex items-center gap-2">
+            {/* Right: Assigned Teaching Classes & Check-in in the open space */}
+            <div className="flex items-center gap-2 flex-wrap md:justify-end">
+              {/* Assigned Classes */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="hidden lg:inline text-[10px] font-bold uppercase tracking-wider text-emerald-300 mr-0.5">
+                  Classes:
+                </span>
+                {assignedClasses.map((cls, idx) => {
+                  const isSelected = selectedClassIndex === idx;
+                  const classLabel = `${cls.class_name} ${cls.division && cls.division !== 'None' ? `Div ${cls.division}` : ''}`.trim();
+                  return (
+                    <button
+                      key={idx}
+                      onClick={() => setSelectedClassIndex(idx)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-black transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                        isSelected
+                          ? 'bg-[#22C55E] text-[#071326] shadow-md shadow-emerald-950/40 ring-2 ring-[#22C55E]/50'
+                          : 'bg-white/10 text-white hover:bg-white/20 border border-white/15'
+                      }`}
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>{classLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Quick Check-in Button */}
               <button
                 onClick={handleCheckIn}
                 disabled={checkedInToday}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition shadow-sm ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition shadow-sm shrink-0 cursor-pointer ${
                   checkedInToday
-                    ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-500/40 cursor-default'
+                    ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/40 cursor-default'
                     : 'bg-[#22C55E] hover:bg-[#16A34A] text-[#071326]'
                 }`}
               >
-                <LogIn className="w-4 h-4" />
-                <span>{checkedInToday ? 'Checked In Today ✓' : 'Daily Usthad Check-In'}</span>
+                <LogIn className="w-3.5 h-3.5" />
+                <span>{checkedInToday ? 'Checked In ✓' : 'Daily Check-In'}</span>
               </button>
-            </div>
-          </div>
-
-          {/* Assigned Classes Switcher: STRICT REQUIREMENT: One separate button per assigned Class + Division (never mixed!) */}
-          <div className="mt-6 pt-4 border-t border-emerald-800/60">
-            <span className="text-[11px] font-semibold text-emerald-300 uppercase tracking-wider block mb-2">
-              Your Assigned Teaching Classes:
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {assignedClasses.map((cls, idx) => {
-                const isSelected = selectedClassIndex === idx;
-                const classLabel = `${cls.class_name} ${cls.division && cls.division !== 'None' ? `Division ${cls.division}` : ''}`.trim();
-                return (
-                  <button
-                    key={idx}
-                    onClick={() => setSelectedClassIndex(idx)}
-                    className={`px-4 py-2 rounded-xl text-xs font-black transition flex items-center gap-2 ${
-                      isSelected
-                        ? 'bg-[#22C55E] text-[#071326] shadow-lg shadow-emerald-950/40 transform scale-105'
-                        : 'bg-white/10 text-white hover:bg-white/20 border border-white/15'
-                    }`}
-                  >
-                    <BookOpen className="w-3.5 h-3.5" />
-                    <span>{classLabel}</span>
-                  </button>
-                );
-              })}
             </div>
           </div>
         </div>
       </div>
 
       {/* Main Container */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6">
         {/* PENDING STUDENT REQUESTS BANNER (Routed from Student Join form) */}
         {pendingStudents.length > 0 && (
           <div className="bg-amber-50 rounded-2xl p-5 border border-amber-300 shadow-md mb-6 animate-fade-in">
