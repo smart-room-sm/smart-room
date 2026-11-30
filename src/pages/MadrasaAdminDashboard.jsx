@@ -181,27 +181,29 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate, onLogout })
                 <button
                   key={tab.id}
                   onClick={() => setActiveModule(tab.id)}
-                  className={`relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-2 px-1 sm:px-2 rounded-xl text-[11px] font-bold transition text-center ${
+                  className={`relative flex flex-col items-center justify-center gap-1 py-2 px-1 sm:px-1.5 rounded-xl text-[10px] sm:text-[11px] font-bold transition text-center whitespace-nowrap ${
                     isActive
                       ? 'bg-[#064E3B] text-white shadow-sm ring-1 ring-emerald-500'
                       : 'bg-slate-50 hover:bg-emerald-50/70 text-slate-700 hover:text-emerald-950 border border-slate-200/70'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#22C55E]' : 'text-slate-500'}`} />
-                  <span className="truncate leading-none">{tab.label}</span>
-                  {tab.badge !== undefined && tab.badge > 0 && (
-                    <span
-                      className={`px-1 py-0.2 rounded-full text-[9px] font-black leading-none ${
-                        isActive
-                          ? 'bg-[#22C55E] text-[#071326]'
-                          : tab.id === 'approvals'
-                          ? 'bg-amber-500 text-white'
-                          : 'bg-slate-200 text-slate-700'
-                      }`}
-                    >
-                      {tab.badge}
-                    </span>
-                  )}
+                  <div className="relative flex items-center justify-center">
+                    <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#22C55E]' : 'text-slate-500'}`} />
+                    {tab.badge !== undefined && tab.badge > 0 && (
+                      <span
+                        className={`absolute -top-1.5 -right-2.5 px-1 py-0.2 rounded-full text-[8.5px] font-black leading-none ${
+                          isActive
+                            ? 'bg-[#22C55E] text-[#071326]'
+                            : tab.id === 'approvals'
+                            ? 'bg-amber-500 text-white'
+                            : 'bg-emerald-700 text-white'
+                        }`}
+                      >
+                        {tab.badge}
+                      </span>
+                    )}
+                  </div>
+                  <span className="leading-tight">{tab.label}</span>
                 </button>
               );
             })}
