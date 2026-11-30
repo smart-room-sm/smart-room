@@ -5,7 +5,8 @@ import {
   UserCheck, Users, GraduationCap, CheckCircle2, XCircle, Clock,
   Calendar, BookOpen, Award, Check, Phone, Plus, Bell, Eye,
   ArrowLeft, ArrowRight, Shield, Sparkles, ChevronRight, CheckSquare,
-  Home, LogIn, Menu as MenuIcon, ListFilter, AlertCircle, Trash2
+  Home, LogIn, Menu as MenuIcon, ListFilter, AlertCircle, Trash2,
+  DollarSign, Receipt
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -17,12 +18,15 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     ibadahRecords,
     homework,
     leaveRequests,
+    fees = [],
     approveStudent,
     rejectStudent,
     removeStudent,
     markAttendance,
     addHomework,
     updateLeaveStatus,
+    createFee,
+    updateFeePayment,
     showToast
   } = useData();
 
@@ -78,6 +82,73 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
 
   const boyStudents = sortedStudents.filter(s => (s.gender || '').toLowerCase() === 'boy');
   const girlStudents = sortedStudents.filter(s => (s.gender || '').toLowerCase() === 'girl');
+
+  // Usthad Fee State & Calculations for Active Class
+  const [showUsthadFeeModal, setShowUsthadFeeModal] = useState(false);
+  const [usthadFeeTitle, setUsthadFeeTitle] = useState('');
+  const [usthadFeeAmount, setUsthadFeeAmount] = useState('');
+  const [usthadFeeDesc, setUsthadFeeDesc] = useState('');
+  const [usthadFeeDueDate, setUsthadFeeDueDate] = useState('');
+
+  const activeClassKey = `${(activeClass?.class_name || '').toLowerCase()}___${((activeClass?.division || 'None')).toLowerCase()}`;
+
+  const classFees = fees.filter(f => {
+    if (f.madrasa_code !== madrasaCode) return false;
+    if (!f.applicable_classes || f.applicable_classes.length === 0 || f.applicable_classes.includes('all')) return true;
+    return f.applicable_classes.some(k => {
+      const keyLower = k.toLowerCase();
+      return keyLower === activeClassKey ||
+             keyLower.includes((activeClass?.class_name || '').toLowerCase());
+    });
+  });
+
+  let classFeeDemand = 0;
+  let classFeeCollected = 0;
+  let classPaidDuesCount = 0;
+  let classTotalDuesCount = 0;
+
+  classFees.forEach(fee => {
+    approvedStudents.forEach(st => {
+      classFeeDemand += fee.amount;
+      classTotalDuesCount++;
+      if (fee.payments?.[st.id]?.status === 'Paid') {
+        classFeeCollected += fee.amount;
+        classPaidDuesCount++;
+      }
+    });
+  });
+
+  const classPendingFeeDues = classFeeDemand - classFeeCollected;
+  const classFeeRate = classFeeDemand > 0 ? Math.round((classFeeCollected / classFeeDemand) * 100) : 100;
+
+  const handleCreateUsthadFee = async (e) => {
+    e.preventDefault();
+    if (!usthadFeeTitle.trim() || !usthadFeeAmount || Number(usthadFeeAmount) <= 0) {
+      showToast('Please enter a valid fee title and amount', 'error');
+      return;
+    }
+
+    const payload = {
+      madrasa_code: madrasaCode,
+      title: usthadFeeTitle.trim(),
+      amount: Number(usthadFeeAmount),
+      description: usthadFeeDesc.trim() || `Class Fee for ${activeClass.class_name} Div ${activeClass.division}`,
+      due_date: usthadFeeDueDate || 'Term Due',
+      applicable_classes: [activeClassKey],
+      created_by: currentUsthad?.name || 'Class Usthad',
+      created_by_role: 'teacher',
+      creator_id: teacherId
+    };
+
+    const res = await createFee(payload);
+    if (res.success) {
+      setShowUsthadFeeModal(false);
+      setUsthadFeeTitle('');
+      setUsthadFeeAmount('');
+      setUsthadFeeDesc('');
+      setUsthadFeeDueDate('');
+    }
+  };
 
   // Attendance calculation for today
   const classAttendance = attendance.filter(a =>
@@ -353,6 +424,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
             { id: 'ibadah', label: `Ibadah Tracker (${ibadahAvgRate}%)`, icon: Award },
             { id: 'homework', label: `Homework (${classHomework.length})`, icon: BookOpen },
             { id: 'leaves', label: `Leave Requests (${classLeaves.length})`, icon: Calendar },
+            { id: 'fees', label: `Fees (${classFeeRate}%)`, icon: DollarSign },
           ].map(tab => {
             const Icon = tab.icon;
             const isActive = activeSection === tab.id;
@@ -810,6 +882,171 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
             )}
           </div>
         )}
+
+        {/* SECTION 6: CLASS FEES & APPROVALS */}
+        {activeSection === 'fees' && (
+          <div className="space-y-6">
+            {/* Header & Stats Card */}
+            <div className="bg-white rounded-2xl p-5 border border-[#E2ECE6] shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base sm:text-lg font-black text-slate-900">
+                      Class Fees & Student Dues
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-[#064E3B] text-[10px] font-black border border-emerald-200">
+                      {activeClass.class_name} {activeClass.division && activeClass.division !== 'None' ? `Div ${activeClass.division}` : ''}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Track fee installments and mark students as Paid on the spot with real-time Firestore syncing.
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => setShowUsthadFeeModal(true)}
+                  className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-xs transition cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Fee for this Class</span>
+                </button>
+              </div>
+
+              {/* Stats Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                  <span className="text-[11px] font-bold text-emerald-900 uppercase">Collected</span>
+                  <div className="text-xl sm:text-2xl font-black text-[#064E3B] mt-1">
+                    ₹ {classFeeCollected.toLocaleString('en-IN')}
+                  </div>
+                  <div className="text-[10px] text-emerald-800 mt-0.5 font-semibold">
+                    {classFeeDemand > 0 ? `${classFeeRate}% collected` : 'No active fees'}
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+                  <span className="text-[11px] font-bold text-amber-900 uppercase">Pending Dues</span>
+                  <div className="text-xl sm:text-2xl font-black text-amber-800 mt-1">
+                    ₹ {classPendingFeeDues.toLocaleString('en-IN')}
+                  </div>
+                  <div className="text-[10px] text-amber-800 mt-0.5 font-semibold">
+                    {classTotalDuesCount - classPaidDuesCount} student dues remaining
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200">
+                  <span className="text-[11px] font-bold text-blue-900 uppercase">Installments</span>
+                  <div className="text-xl sm:text-2xl font-black text-blue-950 mt-1">
+                    {classFees.length}
+                  </div>
+                  <div className="text-[10px] text-blue-800 mt-0.5 font-semibold">
+                    For {sortedStudents.length} students in this class
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Student Fee Roster for this Class */}
+            <div className="bg-white rounded-2xl p-5 border border-[#E2ECE6] shadow-sm">
+              <h4 className="font-extrabold text-slate-900 text-sm mb-4 flex items-center gap-2">
+                <Receipt className="w-4 h-4 text-emerald-600" />
+                <span>Student Fee Roster ({sortedStudents.length} Students)</span>
+              </h4>
+
+              {sortedStudents.length === 0 ? (
+                <p className="text-xs text-slate-400 py-6 text-center">No students enrolled in this class yet.</p>
+              ) : classFees.length === 0 ? (
+                <div className="text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                  <p className="font-bold text-slate-700 text-xs">No active fees assigned for {activeClass.class_name}</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">Click "Add Fee for this Class" above to issue a fee installment.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {sortedStudents.map(st => (
+                    <div
+                      key={st.id}
+                      className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-black text-slate-900 text-sm">{st.name}</span>
+                          <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 text-[10px] font-bold font-mono">
+                            Roll #{st.roll_number}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                            (st.gender || '').toLowerCase() === 'boy' ? 'bg-blue-100 text-blue-800' : 'bg-pink-100 text-pink-800'
+                          }`}>
+                            {st.gender}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Parent: {st.parent_name} • Phone: {st.phone}
+                        </p>
+                      </div>
+
+                      {/* Fee Items for this student */}
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
+                        {classFees.map(fee => {
+                          const payment = fee.payments?.[st.id];
+                          const isPaid = payment?.status === 'Paid';
+
+                          return (
+                            <div
+                              key={fee.id}
+                              className="flex items-center justify-between sm:justify-start gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs"
+                            >
+                              <div className="text-left">
+                                <div className="font-bold text-slate-900 text-xs truncate max-w-[130px]">
+                                  {fee.title}
+                                </div>
+                                <div className="text-[10px] font-bold text-slate-500">
+                                  ₹ {Number(fee.amount).toLocaleString('en-IN')}
+                                </div>
+                              </div>
+
+                              {isPaid ? (
+                                <div className="flex items-center gap-1.5 ml-2">
+                                  <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-[#064E3B] text-[10px] font-black border border-emerald-300 flex items-center gap-1">
+                                    <Check className="w-3 h-3 text-emerald-700" />
+                                    <span>Paid</span>
+                                  </span>
+                                  <button
+                                    onClick={() => updateFeePayment(fee.id, st.id, { status: 'Pending', marked_by: currentUsthad?.name || 'Usthad' })}
+                                    className="text-[10px] text-slate-400 hover:text-amber-600 underline ml-1 cursor-pointer"
+                                    title="Reset to Pending"
+                                  >
+                                    Reset
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-1.5 ml-2">
+                                  <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold border border-amber-200">
+                                    Pending
+                                  </span>
+                                  <button
+                                    onClick={() => updateFeePayment(fee.id, st.id, {
+                                      status: 'Paid',
+                                      paid_at: new Date().toLocaleDateString('en-IN'),
+                                      marked_by: currentUsthad?.name || 'Usthad'
+                                    })}
+                                    className="px-2.5 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#071326] font-black text-xs transition shadow-2xs cursor-pointer flex items-center gap-1"
+                                  >
+                                    <Check className="w-3 h-3" />
+                                    <span>Mark Paid</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* MODAL: Assign New Homework */}
@@ -881,6 +1118,102 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                   className="flex-1 py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold"
                 >
                   Publish Task
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Usthad Add Class Fee */}
+      {showUsthadFeeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-[#064E3B] flex items-center justify-center font-bold">
+                  <DollarSign className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-slate-900 text-base">Add Fee for this Class</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {activeClass.class_name} {activeClass.division && activeClass.division !== 'None' ? `Div ${activeClass.division}` : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowUsthadFeeModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 transition cursor-pointer"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateUsthadFee} className="mt-4 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Fee Title / Item Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Study Material Fee, Term 2 Exam Fee"
+                  value={usthadFeeTitle}
+                  onChange={(e) => setUsthadFeeTitle(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none font-medium text-slate-900"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Amount (₹) *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    placeholder="e.g. 300"
+                    value={usthadFeeAmount}
+                    onChange={(e) => setUsthadFeeAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none font-bold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Due Date</label>
+                  <input
+                    type="date"
+                    value={usthadFeeDueDate}
+                    onChange={(e) => setUsthadFeeDueDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Description / Notes</label>
+                <textarea
+                  rows={2}
+                  placeholder="e.g. Fee for notebooks, Tajweed chart, and semester exam register"
+                  value={usthadFeeDesc}
+                  onChange={(e) => setUsthadFeeDesc(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none text-slate-900 font-medium"
+                />
+              </div>
+
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900">
+                This fee will automatically apply to all students enrolled in <strong>{activeClass.class_name} {activeClass.division && `Div ${activeClass.division}`}</strong>.
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowUsthadFeeModal(false)}
+                  className="flex-1 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold cursor-pointer"
+                >
+                  Issue Class Fee
                 </button>
               </div>
             </form>

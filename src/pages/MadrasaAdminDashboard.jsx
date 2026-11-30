@@ -6,7 +6,7 @@ import {
   ExternalLink, UserCheck, Clock, BookOpen, Award, Bell, Settings,
   Calendar, DollarSign, BarChart3, ChevronRight, ArrowLeft, Filter,
   Phone, UserPlus, Check, Eye, Trash2, Home, Sparkles, CreditCard,
-  FileText, ShieldCheck, Heart
+  FileText, ShieldCheck, Heart, Plus, Search, Receipt
 } from 'lucide-react';
 
 export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
@@ -15,11 +15,15 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
     students,
     attendance,
     ibadahRecords,
+    fees = [],
     approveUsthad,
     rejectUsthad,
     removeTeacher,
     approveStudent,
     rejectStudent,
+    createFee,
+    updateFeePayment,
+    deleteFee,
     showToast
   } = useData();
 
@@ -30,6 +34,17 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
 
   // Dedicated class/division window selection for Students view (null = show assigned class grid)
   const [selectedClassKey, setSelectedClassKey] = useState(null);
+
+  // Fee modal and state
+  const [showFeeModal, setShowFeeModal] = useState(false);
+  const [feeTitle, setFeeTitle] = useState('');
+  const [feeAmount, setFeeAmount] = useState('');
+  const [feeDesc, setFeeDesc] = useState('');
+  const [feeDueDate, setFeeDueDate] = useState('');
+  const [selectedClassesForFee, setSelectedClassesForFee] = useState([]);
+  const [selectedFeeFilter, setSelectedFeeFilter] = useState('all');
+  const [selectedClassFilterForFee, setSelectedClassFilterForFee] = useState('all');
+  const [feeSearchQuery, setFeeSearchQuery] = useState('');
 
   // Filter isolated data for this madrasa, strictly excluding removed records
   const madrasaTeachers = teachers.filter(t => t.madrasa_code === madrasa.code && t.status !== 'Removed');
@@ -160,6 +175,118 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
   const sortedSelectedClassStudents = sortStudentsBoysFirst(selectedClassStudents);
   const selectedBoys = sortedSelectedClassStudents.filter(s => (s.gender || '').toLowerCase() === 'boy');
   const selectedGirls = sortedSelectedClassStudents.filter(s => (s.gender || '').toLowerCase() === 'girl');
+
+  // DYNAMIC LIVE FEE CALCULATIONS & LOGIC
+  const madrasaFees = fees.filter(f => f.madrasa_code === madrasa.code);
+
+  const isStudentApplicableForFee = (fee, student) => {
+    if (!fee.applicable_classes || fee.applicable_classes.length === 0 || fee.applicable_classes.includes('all')) {
+      return true;
+    }
+    const sRaw = (student.class_name || '').trim();
+    const isSPlus = sRaw === '+1' || sRaw === '+2' || sRaw === 'Class +1' || sRaw === 'Class +2';
+    const sClassNum = isSPlus ? sRaw.replace(/^Class\s*/i, '').trim() : sRaw.replace(/^Class\s*/i, '').trim();
+    const sNormalized = isSPlus ? sClassNum : (sClassNum ? `Class ${sClassNum}` : sRaw);
+    const sDiv = (!student.division || student.division.toLowerCase() === 'none') ? 'None' : student.division.toUpperCase();
+    const sKey = `${sNormalized.toLowerCase()}___${sDiv.toLowerCase()}`;
+
+    return fee.applicable_classes.some(cKey => {
+      const k = cKey.toLowerCase();
+      return k === sKey ||
+             k === sNormalized.toLowerCase() ||
+             k === `${sNormalized.toLowerCase()} ${sDiv.toLowerCase()}`;
+    });
+  };
+
+  let totalFeeDemand = 0;
+  let totalFeeCollected = 0;
+  let totalApplicableDuesCount = 0;
+  let paidDuesCount = 0;
+
+  madrasaFees.forEach(fee => {
+    approvedStudents.forEach(st => {
+      if (isStudentApplicableForFee(fee, st)) {
+        totalFeeDemand += fee.amount;
+        totalApplicableDuesCount++;
+        if (fee.payments?.[st.id]?.status === 'Paid') {
+          totalFeeCollected += fee.amount;
+          paidDuesCount++;
+        }
+      }
+    });
+  });
+
+  const pendingFeeDues = totalFeeDemand - totalFeeCollected;
+  const liveCollectionRate = totalFeeDemand > 0 ? Math.round((totalFeeCollected / totalFeeDemand) * 100) : 100;
+
+  const handleToggleClassForFee = (classKey) => {
+    setSelectedClassesForFee(prev => 
+      prev.includes(classKey) ? prev.filter(k => k !== classKey) : [...prev, classKey]
+    );
+  };
+
+  const handleSelectAllClassesForFee = () => {
+    setSelectedClassesForFee(assignedClassesList.map(c => c.key));
+  };
+
+  const handleDeselectAllClassesForFee = () => {
+    setSelectedClassesForFee([]);
+  };
+
+  const handleCreateFeeSubmit = async (e) => {
+    e.preventDefault();
+    if (!feeTitle.trim() || !feeAmount || Number(feeAmount) <= 0) {
+      showToast('Please enter a valid fee title and amount', 'error');
+      return;
+    }
+    if (selectedClassesForFee.length === 0) {
+      showToast('Please select at least one class for this fee', 'error');
+      return;
+    }
+
+    const payload = {
+      madrasa_code: madrasa.code,
+      title: feeTitle.trim(),
+      amount: Number(feeAmount),
+      description: feeDesc.trim() || 'General Fee Installment',
+      due_date: feeDueDate || 'Term Due',
+      applicable_classes: selectedClassesForFee,
+      created_by: madrasa.sadar_name || 'Sadar Usthad',
+      created_by_role: 'sadar',
+      creator_id: madrasa.code
+    };
+
+    const res = await createFee(payload);
+    if (res.success) {
+      setShowFeeModal(false);
+      setFeeTitle('');
+      setFeeAmount('');
+      setFeeDesc('');
+      setFeeDueDate('');
+      setSelectedClassesForFee([]);
+    }
+  };
+
+  const filteredStudentsForFeeView = approvedStudents.filter(st => {
+    if (selectedClassFilterForFee !== 'all') {
+      const sRaw = (st.class_name || '').trim();
+      const isSPlus = sRaw === '+1' || sRaw === '+2' || sRaw === 'Class +1' || sRaw === 'Class +2';
+      const sClassNum = isSPlus ? sRaw.replace(/^Class\s*/i, '').trim() : sRaw.replace(/^Class\s*/i, '').trim();
+      const sNormalized = isSPlus ? sClassNum : (sClassNum ? `Class ${sClassNum}` : sRaw);
+      const sDiv = (!st.division || st.division.toLowerCase() === 'none') ? 'None' : st.division.toUpperCase();
+      const sKey = `${sNormalized.toLowerCase()}___${sDiv.toLowerCase()}`;
+      if (sKey !== selectedClassFilterForFee.toLowerCase()) return false;
+    }
+    if (feeSearchQuery.trim()) {
+      const q = feeSearchQuery.toLowerCase();
+      const matchName = (st.name || '').toLowerCase().includes(q);
+      const matchRoll = (st.roll_number || '').toString().includes(q);
+      const matchParent = (st.parent_name || '').toLowerCase().includes(q);
+      const matchPhone = (st.phone || '').includes(q);
+      return matchName || matchRoll || matchParent || matchPhone;
+    }
+    return true;
+  });
 
   // Bottom 5 fixed buttons
   const bottomNavItems = [
@@ -444,8 +571,14 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                   <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Fee Collection</span>
                   <DollarSign className="w-4 h-4 text-emerald-600" />
                 </div>
-                <div className="text-2xl sm:text-3xl font-black text-emerald-700 mt-1">{madrasa.fee_collection_rate || 92}%</div>
-                <div className="text-[10px] sm:text-[11px] text-emerald-600 font-semibold mt-1">Target 95% this term</div>
+                <div className="text-2xl sm:text-3xl font-black text-emerald-700 mt-1">
+                  {totalFeeDemand > 0 ? `${liveCollectionRate}%` : '100%'}
+                </div>
+                <div className="text-[10px] sm:text-[11px] text-emerald-600 font-semibold mt-1">
+                  {totalFeeDemand > 0
+                    ? `₹ ${totalFeeCollected.toLocaleString('en-IN')} of ₹ ${totalFeeDemand.toLocaleString('en-IN')}`
+                    : 'No active dues'}
+                </div>
               </div>
 
               <div
@@ -1005,44 +1138,367 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
         )}
 
         {/* ========================================================================= */}
-        {/* VIEW 5: FEES (Dedicated Fees View) */}
+        {/* VIEW 5: FEES (Dedicated Fees View with Real-Time Firestore Management) */}
         {/* ========================================================================= */}
         {activeModule === 'fees' && (
-          <div className="mt-4 sm:mt-6 bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
-            <div className="flex items-center justify-between mb-6">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Madrasa Fees & Contributions</h3>
-                <p className="text-xs text-slate-500">Monitor fee collections, outstanding dues, and term targets.</p>
+          <div className="mt-4 sm:mt-6 space-y-6">
+            {/* Header & Quick Action */}
+            <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-lg sm:text-xl font-bold text-slate-900">Madrasa Fees & Installments</h3>
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#064E3B] text-[11px] font-black border border-emerald-200">
+                      Live Firestore
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Issue fee installments, select/exclude specific classes, track real-time payments, and approve student receipts.
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setSelectedClassesForFee(assignedClassesList.map(c => c.key));
+                    setShowFeeModal(true);
+                  }}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs sm:text-sm shadow-sm transition cursor-pointer shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create Fee / Installment</span>
+                </button>
               </div>
-              <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 font-black text-xs">
-                Rate: {madrasa.fee_collection_rate || 92}%
-              </span>
+
+              {/* Real-time KPI Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 shadow-2xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-emerald-900">Total Collected</span>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-black text-[#064E3B] mt-1.5">
+                    ₹ {totalFeeCollected.toLocaleString('en-IN')}
+                  </div>
+                  <div className="text-[11px] text-emerald-800 mt-1 font-semibold">
+                    {totalFeeDemand > 0 ? `${liveCollectionRate}% collection rate reached` : 'No active collections due'}
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 shadow-2xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-amber-900">Outstanding / Pending Dues</span>
+                    <Clock className="w-4 h-4 text-amber-700" />
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-black text-amber-800 mt-1.5">
+                    ₹ {pendingFeeDues.toLocaleString('en-IN')}
+                  </div>
+                  <div className="text-[11px] text-amber-800 mt-1 font-semibold">
+                    {totalApplicableDuesCount - paidDuesCount} student dues remaining
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 shadow-2xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-blue-900">Active Installments</span>
+                    <Receipt className="w-4 h-4 text-blue-700" />
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-black text-blue-950 mt-1.5">
+                    {madrasaFees.length}
+                  </div>
+                  <div className="text-[11px] text-blue-800 mt-1 font-semibold">
+                    Across {assignedClassesList.length} classes & divisions
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-100">
-                <span className="text-xs font-bold text-emerald-800">Total Collected This Term</span>
-                <div className="text-2xl font-black text-[#064E3B] mt-1">₹ 2,45,000</div>
-                <div className="text-[11px] text-emerald-700 mt-1 font-semibold">92% of target reached</div>
+            {/* SECTION A: ACTIVE FEE INSTALLMENTS */}
+            <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <h4 className="font-extrabold text-slate-900 text-sm sm:text-base flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-emerald-600" />
+                  <span>Fee Installment Items ({madrasaFees.length})</span>
+                </h4>
+                {madrasaFees.length > 0 && (
+                  <span className="text-xs text-slate-500">
+                    Click any installment to filter the student ledger below
+                  </span>
+                )}
               </div>
-              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-100">
-                <span className="text-xs font-bold text-amber-800">Pending / Outstanding Dues</span>
-                <div className="text-2xl font-black text-amber-700 mt-1">₹ 21,300</div>
-                <div className="text-[11px] text-amber-600 mt-1 font-semibold">Across all active batches</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-blue-50 border border-blue-100">
-                <span className="text-xs font-bold text-blue-800">Concession / Yatheem Grants</span>
-                <div className="text-2xl font-black text-blue-900 mt-1">14 Students</div>
-                <div className="text-[11px] text-blue-600 mt-1 font-semibold">Full scholarship waiver</div>
-              </div>
+
+              {madrasaFees.length === 0 ? (
+                <div className="text-center py-8 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                  <CreditCard className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+                  <p className="font-bold text-slate-700 text-sm">No Fee Installments Created Yet</p>
+                  <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                    Create your first fee or installment (such as Term Fee, Exam Fee, or Smart Class Contribution) to start tracking student payments in real time.
+                  </p>
+                  <button
+                    onClick={() => {
+                      setSelectedClassesForFee(assignedClassesList.map(c => c.key));
+                      setShowFeeModal(true);
+                    }}
+                    className="mt-3.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Create Fee Installment</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+                  {madrasaFees.map((fee) => {
+                    let feeDemand = 0;
+                    let feeCollected = 0;
+                    approvedStudents.forEach(st => {
+                      if (isStudentApplicableForFee(fee, st)) {
+                        feeDemand += fee.amount;
+                        if (fee.payments?.[st.id]?.status === 'Paid') {
+                          feeCollected += fee.amount;
+                        }
+                      }
+                    });
+                    const feeRate = feeDemand > 0 ? Math.round((feeCollected / feeDemand) * 100) : 0;
+                    const isSelected = selectedFeeFilter === fee.id;
+
+                    return (
+                      <div
+                        key={fee.id}
+                        className={`p-4 rounded-2xl border transition relative flex flex-col justify-between ${
+                          isSelected
+                            ? 'bg-emerald-50/70 border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm'
+                            : 'bg-[#FDFEFE] hover:bg-slate-50 border-slate-200 shadow-2xs'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span className="font-black text-slate-900 text-base leading-snug">
+                                {fee.title}
+                              </span>
+                              <div className="text-lg font-black text-[#064E3B] mt-0.5">
+                                ₹ {Number(fee.amount).toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (window.confirm(`Delete fee installment "${fee.title}"?`)) {
+                                  deleteFee(fee.id);
+                                }
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                              title="Delete fee installment"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <p className="text-xs text-slate-600 mt-2 line-clamp-2">
+                            {fee.description}
+                          </p>
+
+                          {/* Due Date & Creator */}
+                          <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-500">
+                            <span>Due: <strong className="text-slate-700">{fee.due_date || 'Term'}</strong></span>
+                            <span>By: <strong className="text-slate-700">{fee.created_by}</strong></span>
+                          </div>
+
+                          {/* Applicable classes pills */}
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {(!fee.applicable_classes || fee.applicable_classes.length === 0 || fee.applicable_classes.includes('all')) ? (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
+                                All Classes
+                              </span>
+                            ) : (
+                              fee.applicable_classes.map((clsKey) => {
+                                const clsItem = assignedClassesList.find(c => c.key === clsKey);
+                                return (
+                                  <span key={clsKey} className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-[#064E3B] text-[10px] font-bold">
+                                    {clsItem ? clsItem.display_label : clsKey.replace('___', ' ')}
+                                  </span>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Progress */}
+                        <div className="mt-4 pt-3 border-t border-slate-100">
+                          <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+                            <span className="text-slate-600">Collected: ₹ {feeCollected.toLocaleString('en-IN')}</span>
+                            <span className="text-emerald-800">{feeRate}%</span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                              className="h-full bg-[#10B981] rounded-full transition-all duration-500"
+                              style={{ width: `${Math.min(100, feeRate)}%` }}
+                            />
+                          </div>
+                          <button
+                            onClick={() => setSelectedFeeFilter(isSelected ? 'all' : fee.id)}
+                            className="w-full mt-2.5 py-1 text-center text-xs font-bold text-emerald-800 hover:text-emerald-950 transition cursor-pointer"
+                          >
+                            {isSelected ? 'Clear Filter' : 'Filter Ledger for this Fee →'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            <div className="p-6 text-center text-slate-500 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-              <CreditCard className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-              <h4 className="font-bold text-slate-700 text-sm">Online & Offline Fee Ledger Active</h4>
-              <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                Detailed student-by-student fee receipt slips and automated payment reminders sync directly with each student's registered parent phone.
-              </p>
+            {/* SECTION B: STUDENT FEE LEDGER & APPROVAL / MARK AS PAID */}
+            <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <div>
+                  <h4 className="font-extrabold text-slate-900 text-sm sm:text-base flex items-center gap-2">
+                    <Receipt className="w-4 h-4 text-emerald-600" />
+                    <span>Student Fee Ledger & Status ({approvedStudents.length} Students)</span>
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Click "Mark as Paid" to record approved student fee payments with live Firestore syncing.
+                  </p>
+                </div>
+
+                {/* Filters */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Fee Filter */}
+                  <select
+                    value={selectedFeeFilter}
+                    onChange={(e) => setSelectedFeeFilter(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-white outline-none"
+                  >
+                    <option value="all">All Fee Items ({madrasaFees.length})</option>
+                    {madrasaFees.map(f => (
+                      <option key={f.id} value={f.id}>{f.title} (₹ {f.amount})</option>
+                    ))}
+                  </select>
+
+                  {/* Class Filter */}
+                  <select
+                    value={selectedClassFilterForFee}
+                    onChange={(e) => setSelectedClassFilterForFee(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-white outline-none"
+                  >
+                    <option value="all">All Classes & Divisions</option>
+                    {assignedClassesList.map(c => (
+                      <option key={c.key} value={c.key}>{c.full_label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Search Bar */}
+              <div className="mb-4">
+                <input
+                  type="text"
+                  placeholder="Search student by name, roll number, or parent phone..."
+                  value={feeSearchQuery}
+                  onChange={(e) => setFeeSearchQuery(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-xs text-slate-900 font-medium placeholder-slate-400 outline-none focus:ring-2 focus:ring-[#10B981]"
+                />
+              </div>
+
+              {/* Student Rows */}
+              {filteredStudentsForFeeView.length === 0 ? (
+                <div className="text-center py-8 text-slate-500 text-xs">
+                  No students match the selected filter.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredStudentsForFeeView.map(st => {
+                    const applicableFees = madrasaFees.filter(f => {
+                      if (selectedFeeFilter !== 'all' && f.id !== selectedFeeFilter) return false;
+                      return isStudentApplicableForFee(f, st);
+                    });
+
+                    return (
+                      <div
+                        key={st.id}
+                        className="bg-[#F8FAF9] p-3.5 sm:p-4 rounded-2xl border border-[#E2ECE6] flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                      >
+                        {/* Student Info */}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-black text-slate-900 text-sm">{st.name}</span>
+                            <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 text-[10px] font-bold font-mono">
+                              Roll #{st.roll_number}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-[#064E3B] text-[10px] font-bold">
+                              {st.class_name} {st.division && st.division !== 'None' ? `Div ${st.division}` : ''}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            Parent: <strong className="text-slate-700">{st.parent_name}</strong> • Phone: <strong className="text-slate-700">{st.phone}</strong>
+                          </p>
+                        </div>
+
+                        {/* Student Fees Badges & Actions */}
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
+                          {applicableFees.length === 0 ? (
+                            <span className="text-[11px] text-slate-400 italic">No fees applicable to this class</span>
+                          ) : (
+                            applicableFees.map(fee => {
+                              const payment = fee.payments?.[st.id];
+                              const isPaid = payment?.status === 'Paid';
+
+                              return (
+                                <div
+                                  key={fee.id}
+                                  className="flex items-center justify-between sm:justify-start gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs"
+                                >
+                                  <div className="text-left">
+                                    <div className="font-extrabold text-slate-900 text-xs">
+                                      {fee.title}
+                                    </div>
+                                    <div className="text-[10px] font-bold text-slate-500">
+                                      ₹ {Number(fee.amount).toLocaleString('en-IN')}
+                                    </div>
+                                  </div>
+
+                                  {isPaid ? (
+                                    <div className="flex items-center gap-1.5 ml-2">
+                                      <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-[#064E3B] text-[11px] font-black border border-emerald-300 flex items-center gap-1">
+                                        <Check className="w-3 h-3 text-emerald-700" />
+                                        <span>Paid ({payment.paid_at || 'Term'})</span>
+                                      </span>
+                                      <button
+                                        onClick={() => updateFeePayment(fee.id, st.id, { status: 'Pending', marked_by: 'Sadar Usthad' })}
+                                        className="text-[10px] text-slate-400 hover:text-amber-600 underline ml-1 cursor-pointer"
+                                        title="Click to reset to Pending"
+                                      >
+                                        Reset
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div className="flex items-center gap-2 ml-2">
+                                      <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold border border-amber-200">
+                                        Pending
+                                      </span>
+                                      <button
+                                        onClick={() => updateFeePayment(fee.id, st.id, {
+                                          status: 'Paid',
+                                          paid_at: new Date().toLocaleDateString('en-IN'),
+                                          marked_by: 'Sadar Usthad'
+                                        })}
+                                        className="px-2.5 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#071326] font-black text-xs transition shadow-2xs cursor-pointer flex items-center gap-1"
+                                      >
+                                        <Check className="w-3 h-3" />
+                                        <span>Mark as Paid</span>
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1146,6 +1602,169 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
           </div>
         )}
       </div>
+
+      {/* ========================================================================= */}
+      {/* FEE CREATION MODAL */}
+      {/* ========================================================================= */}
+      {showFeeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-fade-in">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-[#064E3B] flex items-center justify-center font-bold">
+                  <DollarSign className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-slate-900 text-base">Create Fee / Installment</h3>
+                  <p className="text-[11px] text-slate-500">Issue a new fee for {madrasa.name}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowFeeModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 transition cursor-pointer"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateFeeSubmit} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Fee / Installment Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Second Installment, Term 2 Exam Fee, Smart Class Maintenance"
+                  value={feeTitle}
+                  onChange={(e) => setFeeTitle(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-900 outline-none focus:ring-2 focus:ring-[#10B981]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Amount (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    placeholder="e.g. 500"
+                    value={feeAmount}
+                    onChange={(e) => setFeeAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#10B981]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Due Date
+                  </label>
+                  <input
+                    type="date"
+                    value={feeDueDate}
+                    onChange={(e) => setFeeDueDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-900 outline-none focus:ring-2 focus:ring-[#10B981]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Description / Notes
+                </label>
+                <textarea
+                  rows="2"
+                  placeholder="e.g. Term fee including textbook and smart classroom contribution"
+                  value={feeDesc}
+                  onChange={(e) => setFeeDesc(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-900 outline-none focus:ring-2 focus:ring-[#10B981]"
+                />
+              </div>
+
+              {/* Class & Division Selector with Checkboxes/Toggles */}
+              <div className="bg-emerald-50/60 p-3.5 rounded-2xl border border-emerald-100">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-bold text-emerald-950">
+                    Applies to Classes & Divisions *
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSelectAllClassesForFee}
+                      className="text-[10px] font-bold text-emerald-800 hover:text-emerald-950 underline cursor-pointer"
+                    >
+                      Select All
+                    </button>
+                    <span className="text-slate-300">•</span>
+                    <button
+                      type="button"
+                      onClick={handleDeselectAllClassesForFee}
+                      className="text-[10px] font-bold text-slate-500 hover:text-slate-700 underline cursor-pointer"
+                    >
+                      Deselect All
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[11px] text-emerald-700 mb-2.5">
+                  Select which classes this fee applies to, or uncheck classes you want to exclude (e.g. exam fees for specific classes only).
+                </p>
+
+                {assignedClassesList.length === 0 ? (
+                  <p className="text-xs text-slate-500 italic">No classes registered in this madrasa yet.</p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {assignedClassesList.map((cls) => {
+                      const isChecked = selectedClassesForFee.includes(cls.key);
+                      return (
+                        <label
+                          key={cls.key}
+                          className={`flex items-center gap-2 p-2 rounded-xl border text-xs font-bold cursor-pointer transition select-none ${
+                            isChecked
+                              ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-2xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => handleToggleClassForFee(cls.key)}
+                            className="rounded text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span className="truncate">{cls.full_label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowFeeModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={selectedClassesForFee.length === 0}
+                  className={`px-5 py-2 rounded-xl text-white font-bold text-xs shadow-md transition flex items-center gap-1.5 ${
+                    selectedClassesForFee.length === 0
+                      ? 'bg-slate-400 cursor-not-allowed'
+                      : 'bg-[#064E3B] hover:bg-[#042F24] cursor-pointer'
+                  }`}
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Save & Issue Fee</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* MOBILE BOTTOM FIXED BAR — EXACT 5 BUTTONS (md:hidden, visible only on small screens) */}

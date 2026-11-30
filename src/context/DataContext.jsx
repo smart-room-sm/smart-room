@@ -22,6 +22,7 @@ export function DataProvider({ children }) {
   const [homework, setHomework] = useState([]);
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
+  const [fees, setFees] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState('connecting'); // connecting, synced, error
@@ -127,6 +128,16 @@ export function DataProvider({ children }) {
           onSnapshot(collection(db, 'announcements'), (snapshot) => {
             const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             setAnnouncements(list);
+          })
+        );
+
+        // 9. Fees
+        unsubs.push(
+          onSnapshot(collection(db, 'fees'), (snapshot) => {
+            const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            setFees(list);
+          }, (err) => {
+            console.error('Firestore fees listener error:', err);
           })
         );
 
@@ -457,6 +468,54 @@ export function DataProvider({ children }) {
     }
   };
 
+  // 10. Fees Management
+  const createFee = async (data) => {
+    try {
+      const docRef = await addDoc(collection(db, 'fees'), {
+        ...data,
+        amount: Number(data.amount) || 0,
+        payments: data.payments || {},
+        created_at: new Date().toISOString()
+      });
+      showToast(`Fee installment "${data.title}" created successfully!`);
+      return { success: true, id: docRef.id };
+    } catch (err) {
+      console.error('Error creating fee:', err);
+      showToast(err.message, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  const updateFeePayment = async (feeId, studentId, paymentData) => {
+    try {
+      const feeRef = doc(db, 'fees', feeId);
+      await updateDoc(feeRef, {
+        [`payments.${studentId}`]: {
+          ...paymentData,
+          updated_at: new Date().toISOString()
+        }
+      });
+      showToast(paymentData.status === 'Paid' ? 'Fee marked as Paid!' : 'Fee payment marked as Pending.');
+      return { success: true };
+    } catch (err) {
+      console.error('Error updating fee payment:', err);
+      showToast(err.message, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  const deleteFee = async (feeId) => {
+    try {
+      await deleteDoc(doc(db, 'fees', feeId));
+      showToast('Fee installment removed.');
+      return { success: true };
+    } catch (err) {
+      console.error('Error deleting fee:', err);
+      showToast(err.message, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
   return (
     <DataContext.Provider
       value={{
@@ -468,6 +527,7 @@ export function DataProvider({ children }) {
         homework,
         leaveRequests,
         announcements,
+        fees,
         loading,
         syncStatus,
         toastMessage,
@@ -488,7 +548,10 @@ export function DataProvider({ children }) {
         recordIbadah,
         addHomework,
         submitLeaveRequest,
-        updateLeaveStatus
+        updateLeaveStatus,
+        createFee,
+        updateFeePayment,
+        deleteFee
       }}
     >
       {children}
