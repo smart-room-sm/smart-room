@@ -152,10 +152,10 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
             This student link may be invalid or awaiting Usthad approval.
           </p>
           <button
-            onClick={() => onNavigate({ view: 'superadmin' })}
+            onClick={() => window.location.reload()}
             className="mt-4 px-4 py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold"
           >
-            Go to Hub
+            Retry
           </button>
         </div>
       </div>

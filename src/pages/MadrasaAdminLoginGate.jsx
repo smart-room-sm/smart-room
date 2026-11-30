@@ -135,16 +135,10 @@ export default function MadrasaAdminLoginGate({ madrasaCode, onLoginSuccess, onB
             </button>
           </form>
 
-          {/* Back button */}
-          <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <button
-              onClick={onBackToSuperAdmin}
-              className="text-slate-500 hover:text-slate-800 font-medium hover:underline"
-            >
-              ← Back to Super Admin
-            </button>
-            <span className="flex items-center gap-1 text-emerald-700 font-semibold">
-              <ShieldCheck className="w-3.5 h-3.5" /> 256-bit Encrypted
+          {/* Security badge footer */}
+          <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-center text-xs text-slate-500">
+            <span className="flex items-center gap-1.5 text-emerald-700 font-semibold">
+              <ShieldCheck className="w-4 h-4" /> 256-bit Encrypted Session
             </span>
           </div>
         </div>

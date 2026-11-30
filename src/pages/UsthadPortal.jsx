@@ -179,10 +179,10 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
           <h3 className="font-bold text-slate-800">Usthad Not Found</h3>
           <p className="text-xs text-slate-500 mt-1">This teacher ID does not exist or has not been approved.</p>
           <button
-            onClick={() => onNavigate({ view: 'superadmin' })}
+            onClick={() => window.location.reload()}
             className="mt-4 px-4 py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold"
           >
-            Go to Hub
+            Retry
           </button>
         </div>
       </div>

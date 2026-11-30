@@ -5,10 +5,10 @@ import {
   School, Users, GraduationCap, CheckCircle2, XCircle, Share2, Copy,
   ExternalLink, UserCheck, Clock, BookOpen, Award, Bell, Settings,
   Calendar, DollarSign, BarChart3, ChevronRight, ArrowLeft, Filter,
-  Phone, UserPlus, Check, Eye, LogOut, Trash2
+  Phone, UserPlus, Check, Eye, Trash2
 } from 'lucide-react';
 
-export default function MadrasaAdminDashboard({ madrasa, onNavigate, onLogout }) {
+export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
   const {
     teachers,
     students,
@@ -105,16 +105,6 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate, onLogout })
                 >
                   <Clock className="w-3 h-3" />
                   <span>{pendingTeachers.length} Pending Approval{pendingTeachers.length > 1 ? 's' : ''}</span>
-                </button>
-              )}
-              {onLogout && (
-                <button
-                  onClick={onLogout}
-                  title="Sign Out of Sadar Portal"
-                  className="flex items-center gap-1 px-3 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition shrink-0"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
                 </button>
               )}
             </div>
