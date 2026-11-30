@@ -221,141 +221,144 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
 
   return (
     <div className="min-h-screen bg-[#F8FAF9] pb-24 md:pb-12">
-      {/* Top Madrasa Information Card */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6">
-        <div className="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-[#E2ECE6]">
-          {/* Top Row: Institution Badges */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-[#064E3B] font-mono text-xs font-black border border-emerald-200">
-                {madrasa.code}
-              </span>
-              <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
-                District: <strong className="text-slate-800">{madrasa.district}</strong>
-              </span>
-              <span className="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
-                Sadar Usthad Portal
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {pendingTeachers.length > 0 && (
-                <button
-                  onClick={() => {
-                    setActiveModule('approvals');
-                    setSelectedClassKey(null);
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold animate-pulse flex items-center gap-1 shadow-xs transition"
-                >
-                  <Clock className="w-3 h-3" />
-                  <span>{pendingTeachers.length} Pending Approval{pendingTeachers.length > 1 ? 's' : ''}</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Madrasa Name & Sadar Contact */}
-          <div className="mt-3.5">
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-snug">
-              {madrasa.name}
-            </h1>
-            <p className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span>Sadar Usthad: <strong className="text-slate-800">{madrasa.sadar_name}</strong></span>
-              <span className="hidden sm:inline text-slate-300">•</span>
-              <span>Contact Phone: <strong className="text-slate-700">{madrasa.phone}</strong></span>
-            </p>
-          </div>
-
-          {/* Parents & Teachers Login + Copy/Share Row (Merged into Madrasa Card) */}
-          <div className="mt-4 pt-3 border-t border-slate-100 bg-[#F2F8F4] p-3 sm:p-4 rounded-2xl border border-[#E2ECE6] flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                <Share2 className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-extrabold text-slate-900 text-xs sm:text-sm">
-                    Parents & Teachers Login
+      {/* Sleek Fixed / Sticky Top Header Section */}
+      <div className="sticky top-14 sm:top-16 z-30 bg-[#F8FAF9]/95 backdrop-blur-md border-b border-[#E2ECE6]/80 shadow-2xs py-2 sm:py-2.5">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-2">
+          {/* Compact Madrasa Header with Universal Link moved Upward */}
+          <div className="bg-white rounded-2xl p-3 sm:p-3.5 shadow-2xs border border-[#E2ECE6]">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3">
+              {/* Left Side: Badges + Madrasa Name + Sadar Usthad Info */}
+              <div className="min-w-0 flex-1">
+                {/* Badges + Pending Approval Badge */}
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-[#064E3B] font-mono text-[11px] font-black border border-emerald-200">
+                    {madrasa.code}
                   </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200">
-                    Universal Link
+                  <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200">
+                    District: <strong className="text-slate-800">{madrasa.district}</strong>
                   </span>
+                  <span className="text-[11px] px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
+                    Sadar Usthad Portal
+                  </span>
+                  {pendingTeachers.length > 0 && (
+                    <button
+                      onClick={() => {
+                        setActiveModule('approvals');
+                        setSelectedClassKey(null);
+                      }}
+                      className="px-2 py-0.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold animate-pulse flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                    >
+                      <Clock className="w-3 h-3" />
+                      <span>{pendingTeachers.length} Pending Approval{pendingTeachers.length > 1 ? 's' : ''}</span>
+                    </button>
+                  )}
                 </div>
-                <p className="text-[11px] text-slate-600 leading-tight mt-0.5">
-                  Share this single link with Teachers, Students & Parents to join or login to this Madrasa.
-                </p>
+
+                {/* Madrasa Name & Sadar Contact */}
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                  <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight leading-snug">
+                    {madrasa.name}
+                  </h1>
+                  <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span>Sadar Usthad: <strong className="text-slate-800">{madrasa.sadar_name}</strong></span>
+                    <span className="hidden sm:inline text-slate-300">•</span>
+                    <span>Contact Phone: <strong className="text-slate-700">{madrasa.phone}</strong></span>
+                  </p>
+                </div>
+              </div>
+
+              {/* Right Side: Parents & Teachers Login + Copy Link & Share */}
+              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
+                <div className="flex items-center gap-1.5 sm:gap-2 bg-[#F2F8F4] px-2.5 py-1.5 rounded-xl border border-emerald-200/70">
+                  <div className="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                    <Share2 className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-1.5">
+                    <span className="font-extrabold text-slate-900 text-xs leading-none">
+                      Parents & Teachers Login
+                    </span>
+                    <span className="hidden sm:inline-block text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200">
+                      Universal Link
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 ml-1">
+                    <button
+                      onClick={handleCopyJoinLink}
+                      className="flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs whitespace-nowrap border border-slate-200 transition shadow-2xs cursor-pointer"
+                      title="Copy Universal Join Link"
+                    >
+                      <Copy className="w-3 h-3 text-slate-600" />
+                      <span>Copy Link</span>
+                    </button>
+                    <button
+                      onClick={handleShareWhatsAppJoin}
+                      className="flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-[#071326] font-black text-xs whitespace-nowrap transition shadow-2xs cursor-pointer"
+                      title="Share via WhatsApp"
+                    >
+                      <Share2 className="w-3 h-3" />
+                      <span>Share</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
+          </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={handleCopyJoinLink}
-                className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs border border-slate-200 transition shadow-xs"
-              >
-                <Copy className="w-3.5 h-3.5 text-slate-600" />
-                <span>Copy Link</span>
-              </button>
-              <button
-                onClick={handleShareWhatsAppJoin}
-                className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#071326] font-black text-xs transition shadow-xs"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>Share</span>
-              </button>
+          {/* DESKTOP & TABLET PRIMARY NAVIGATION STRIP (Visible on md/lg screens, hidden on mobile) */}
+          <div className="hidden md:flex items-center justify-between bg-white rounded-xl p-1.5 shadow-2xs border border-[#E2ECE6]">
+            <div className="flex items-center gap-1.5 w-full">
+              {bottomNavItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeModule === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      setActiveModule(item.id);
+                      setSelectedClassKey(null);
+                    }}
+                    className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
+                      isActive
+                        ? 'bg-[#064E3B] text-white shadow-xs ring-1 ring-emerald-500'
+                        : 'bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-950 border border-slate-200/60'
+                    }`}
+                  >
+                    <div className="relative flex items-center">
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#22C55E]' : 'text-slate-500'}`} />
+                      {item.badge !== undefined && item.badge > 0 && (
+                        <span
+                          className={`ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] font-black leading-tight ${
+                            isActive
+                              ? 'bg-[#22C55E] text-[#071326]'
+                              : item.badgeColor || 'bg-emerald-600 text-white'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </div>
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
+      </div>
 
-        {/* DESKTOP & TABLET PRIMARY NAVIGATION STRIP (Visible on md/lg screens, hidden on mobile) */}
-        <div className="hidden md:flex items-center justify-between bg-white rounded-2xl p-2 shadow-sm border border-[#E2ECE6] mt-4">
-          <div className="flex items-center gap-2 w-full">
-            {bottomNavItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeModule === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setActiveModule(item.id);
-                    setSelectedClassKey(null);
-                  }}
-                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
-                    isActive
-                      ? 'bg-[#064E3B] text-white shadow-sm ring-1 ring-emerald-500'
-                      : 'bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-950 border border-slate-200/60'
-                  }`}
-                >
-                  <div className="relative flex items-center">
-                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#22C55E]' : 'text-slate-500'}`} />
-                    {item.badge !== undefined && item.badge > 0 && (
-                      <span
-                        className={`ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] font-black leading-tight ${
-                          isActive
-                            ? 'bg-[#22C55E] text-[#071326]'
-                            : item.badgeColor || 'bg-emerald-600 text-white'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </div>
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
+      {/* Main Content Area */}
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-4">
         {/* Back to Home Header when inside a dedicated module */}
         {activeModule !== 'home' && (
-          <div className="mt-4 flex items-center justify-between bg-white px-4 py-3 rounded-2xl border border-[#E2ECE6] shadow-sm">
-            <div className="flex items-center gap-2.5">
+          <div className="mb-3 sm:mb-4 flex items-center justify-between bg-white px-3.5 py-2 rounded-xl border border-[#E2ECE6] shadow-2xs">
+            <div className="flex items-center gap-2">
               <button
                 onClick={() => {
                   setActiveModule('home');
                   setSelectedClassKey(null);
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-100 text-slate-800 hover:text-emerald-950 font-bold text-xs transition"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-800 hover:text-emerald-950 font-bold text-xs transition cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Back to Home</span>
@@ -372,7 +375,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
               </span>
             </div>
 
-            <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-100">
+            <span className="text-[10.5px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
               Focused View
             </span>
           </div>

@@ -15,7 +15,7 @@ export default function TopNavBar({ currentRole, currentMadrasa, currentTeacher,
 
   return (
     <header className="sticky top-0 z-40 bg-[#071326] text-white border-b border-emerald-950/80 shadow-md">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-14 sm:h-16 gap-2">
           {/* Brand Logo */}
           <div 
@@ -67,7 +67,7 @@ export default function TopNavBar({ currentRole, currentMadrasa, currentTeacher,
 
             {/* Sadar Usthad / Madrasa Admin Badge */}
             {currentRole === 'madrasa_admin' && (
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-800/60 border border-emerald-600/50 text-white text-xs font-medium max-w-[200px] sm:max-w-none truncate">
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-800/60 border border-emerald-600/50 text-white text-[11px] sm:text-xs font-medium shrink-0">
                 <School className="w-3.5 h-3.5 text-[#22C55E] shrink-0" />
                 <span className="font-bold text-emerald-300">{currentMadrasa?.code || 'Madrasa'}</span>
                 <span className="text-slate-300">| Sadar Usthad</span>
