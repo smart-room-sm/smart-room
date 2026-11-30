@@ -220,7 +220,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8FAF9] pb-28 sm:pb-24">
+    <div className="min-h-screen bg-[#F8FAF9] pb-24 md:pb-12">
       {/* Top Madrasa Information Card */}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6">
         <div className="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-[#E2ECE6]">
@@ -303,6 +303,46 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                 <span>Share</span>
               </button>
             </div>
+          </div>
+        </div>
+
+        {/* DESKTOP & TABLET PRIMARY NAVIGATION STRIP (Visible on md/lg screens, hidden on mobile) */}
+        <div className="hidden md:flex items-center justify-between bg-white rounded-2xl p-2 shadow-sm border border-[#E2ECE6] mt-4">
+          <div className="flex items-center gap-2 w-full">
+            {bottomNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeModule === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setActiveModule(item.id);
+                    setSelectedClassKey(null);
+                  }}
+                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+                    isActive
+                      ? 'bg-[#064E3B] text-white shadow-sm ring-1 ring-emerald-500'
+                      : 'bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-950 border border-slate-200/60'
+                  }`}
+                >
+                  <div className="relative flex items-center">
+                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#22C55E]' : 'text-slate-500'}`} />
+                    {item.badge !== undefined && item.badge > 0 && (
+                      <span
+                        className={`ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] font-black leading-tight ${
+                          isActive
+                            ? 'bg-[#22C55E] text-[#071326]'
+                            : item.badgeColor || 'bg-emerald-600 text-white'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </div>
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -1094,9 +1134,9 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
       </div>
 
       {/* ========================================================================= */}
-      {/* BOTTOM FIXED BAR — EXACT 5 BUTTONS (Home, Approvals, Teachers, Students, Fees) */}
+      {/* MOBILE BOTTOM FIXED BAR — EXACT 5 BUTTONS (md:hidden, visible only on small screens) */}
       {/* ========================================================================= */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2ECE6] shadow-xl">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2ECE6] shadow-xl">
         <div className="max-w-lg mx-auto px-2 py-1.5 flex items-center justify-around">
           {bottomNavItems.map((item) => {
             const Icon = item.icon;
