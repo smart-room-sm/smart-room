@@ -5,7 +5,8 @@ import {
   School, Users, GraduationCap, CheckCircle2, XCircle, Share2, Copy,
   ExternalLink, UserCheck, Clock, BookOpen, Award, Bell, Settings,
   Calendar, DollarSign, BarChart3, ChevronRight, ArrowLeft, Filter,
-  Phone, UserPlus, Check, Eye, Trash2
+  Phone, UserPlus, Check, Eye, Trash2, Home, Sparkles, CreditCard,
+  FileText, ShieldCheck, Heart
 } from 'lucide-react';
 
 export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
@@ -22,11 +23,12 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
     showToast
   } = useData();
 
-  // Active module out of the 11 sections:
-  // 1. overview, 2. approvals, 3. teachers, 4. students, 5. attendance,
-  // 6. checkin, 7. fees, 8. exams, 9. notifications, 10. reports, 11. settings
-  const [activeModule, setActiveModule] = useState('overview');
+  // Active module:
+  // Bottom 5: 'home', 'approvals', 'teachers', 'students', 'fees'
+  // Home 7 modules: 'attendance', 'checkin', 'exams', 'notifications', 'reports', 'settings', 'ibadah'
+  const [activeModule, setActiveModule] = useState('home');
   const [selectedClassFilter, setSelectedClassFilter] = useState('All');
+  const [selectedDivisionFilter, setSelectedDivisionFilter] = useState('All');
 
   // Filter isolated data for this madrasa
   const madrasaTeachers = teachers.filter(t => t.madrasa_code === madrasa.code);
@@ -56,34 +58,102 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
     window.open(url, '_blank');
   };
 
-  // Distinct classes for filter
-  const distinctClasses = ['All', ...new Set(approvedStudents.map(s => `${s.class_name} ${s.division || ''}`.trim()))];
+  // Distinct classes and divisions present in students or standard 1..10
+  const standardClasses = ['All', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'];
+  const availableClassesSet = new Set(approvedStudents.map(s => s.class_name).filter(Boolean));
+  standardClasses.forEach(c => { if (c !== 'All') availableClassesSet.add(c); });
+  const classOptions = ['All', ...Array.from(availableClassesSet).sort((a, b) => {
+    const numA = parseInt(a.replace(/\D/g, '')) || 0;
+    const numB = parseInt(b.replace(/\D/g, '')) || 0;
+    return numA - numB;
+  })];
 
-  const displayedStudents = selectedClassFilter === 'All'
-    ? sortStudentsBoysFirst(approvedStudents)
-    : sortStudentsBoysFirst(approvedStudents.filter(s => `${s.class_name} ${s.division || ''}`.trim() === selectedClassFilter));
+  const divisionOptions = ['All', 'None', 'A', 'B', 'C', 'D'];
 
-  // The 11 Sadar Usthad Section Selector buttons
-  const sectionTabs = [
-    { id: 'overview', label: 'Overview', icon: BarChart3 },
-    { id: 'approvals', label: 'Approvals', icon: Clock, badge: pendingTeachers.length },
-    { id: 'teachers', label: 'Teachers', icon: Users, badge: activeTeachers.length },
-    { id: 'students', label: 'Students', icon: GraduationCap, badge: approvedStudents.length },
-    { id: 'attendance', label: 'Attendance', icon: CheckCircle2 },
-    { id: 'checkin', label: 'Check-in', icon: UserCheck },
+  // Filter and sort students strictly: Boys first by numeric roll number, then Girls by numeric roll number
+  const filteredStudents = approvedStudents.filter(s => {
+    const matchClass = selectedClassFilter === 'All' || s.class_name === selectedClassFilter;
+    const sDiv = s.division || 'None';
+    const matchDiv = selectedDivisionFilter === 'All' || sDiv === selectedDivisionFilter;
+    return matchClass && matchDiv;
+  });
+  const displayedStudents = sortStudentsBoysFirst(filteredStudents);
+
+  // Bottom 5 fixed buttons
+  const bottomNavItems = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'approvals', label: 'Approvals', icon: Clock, badge: pendingTeachers.length, badgeColor: 'bg-amber-500' },
+    { id: 'teachers', label: 'Teachers', icon: Users, badge: activeTeachers.length, badgeColor: 'bg-emerald-600' },
+    { id: 'students', label: 'Students', icon: GraduationCap, badge: approvedStudents.length, badgeColor: 'bg-emerald-600' },
     { id: 'fees', label: 'Fees', icon: DollarSign },
-    { id: 'exams', label: 'Exams', icon: Award },
-    { id: 'notifications', label: 'Notices', icon: Bell },
-    { id: 'reports', label: 'Reports', icon: BookOpen },
-    { id: 'settings', label: 'Config', icon: Settings },
+  ];
+
+  // The 7 Home View Dedicated Section Buttons
+  const homeModules = [
+    {
+      id: 'attendance',
+      title: 'Attendance',
+      desc: 'Live daily tracking & student roll-call records',
+      icon: CheckCircle2,
+      badge: `${attendanceRate}% Today`,
+      accent: 'emerald'
+    },
+    {
+      id: 'checkin',
+      title: 'Teacher Check-in',
+      desc: 'Usthad daily punch, arrival logs & biometric sign-in',
+      icon: UserCheck,
+      badge: `${activeTeachers.length} Active`,
+      accent: 'teal'
+    },
+    {
+      id: 'exams',
+      title: 'Exams & Marks',
+      desc: 'Term examinations, grading registers & mark sheets',
+      icon: Award,
+      badge: 'Mid-Term',
+      accent: 'amber'
+    },
+    {
+      id: 'notifications',
+      title: 'Notices & Circulars',
+      desc: 'Send urgent broadcasts to parents & faculty members',
+      icon: Bell,
+      badge: 'Broadcast',
+      accent: 'blue'
+    },
+    {
+      id: 'reports',
+      title: 'Academic Reports',
+      desc: 'Progress cards, attendance sheets & batch analytics',
+      icon: BookOpen,
+      badge: 'PDF / Export',
+      accent: 'indigo'
+    },
+    {
+      id: 'settings',
+      title: 'Madrasa Config',
+      desc: 'Academic year, timing rules, holidays & general settings',
+      icon: Settings,
+      badge: 'Configure',
+      accent: 'slate'
+    },
+    {
+      id: 'ibadah',
+      title: 'Ibadah & Daily Habits',
+      desc: 'Daily prayer tracker, Quran recitation & Adab monitoring',
+      icon: Heart,
+      badge: 'Spiritual',
+      accent: 'rose'
+    }
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8FAF9] pb-16">
-      {/* Madrasa Details Card with Parents & Teachers Login + Copy/Share & Sign Out (No separate top banner) */}
+    <div className="min-h-screen bg-[#F8FAF9] pb-28 sm:pb-24">
+      {/* Top Madrasa Information Card */}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6">
         <div className="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-[#E2ECE6]">
-          {/* Top Row: Institution Badges & Sign Out */}
+          {/* Top Row: Institution Badges */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-[#064E3B] font-mono text-xs font-black border border-emerald-200">
@@ -162,74 +232,84 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
           </div>
         </div>
 
-        {/* COMPACT 11-BUTTON SECTION SELECTOR (Single Compact Container, Mobile-Friendly) */}
-        <div className="mt-4 bg-white rounded-2xl p-2 sm:p-2.5 shadow-sm border border-[#E2ECE6]">
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-11 gap-1.5">
-            {sectionTabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeModule === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveModule(tab.id)}
-                  className={`relative flex flex-col items-center justify-center gap-1 py-2 px-1 sm:px-1.5 rounded-xl text-[10px] sm:text-[11px] font-bold transition text-center whitespace-nowrap ${
-                    isActive
-                      ? 'bg-[#064E3B] text-white shadow-sm ring-1 ring-emerald-500'
-                      : 'bg-slate-50 hover:bg-emerald-50/70 text-slate-700 hover:text-emerald-950 border border-slate-200/70'
-                  }`}
-                >
-                  <div className="relative flex items-center justify-center">
-                    <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#22C55E]' : 'text-slate-500'}`} />
-                    {tab.badge !== undefined && tab.badge > 0 && (
-                      <span
-                        className={`absolute -top-1.5 -right-2.5 px-1 py-0.2 rounded-full text-[8.5px] font-black leading-none ${
-                          isActive
-                            ? 'bg-[#22C55E] text-[#071326]'
-                            : tab.id === 'approvals'
-                            ? 'bg-amber-500 text-white'
-                            : 'bg-emerald-700 text-white'
-                        }`}
-                      >
-                        {tab.badge}
-                      </span>
-                    )}
-                  </div>
-                  <span className="leading-tight">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        {/* Back to Home Header when inside a dedicated module */}
+        {activeModule !== 'home' && (
+          <div className="mt-4 flex items-center justify-between bg-white px-4 py-3 rounded-2xl border border-[#E2ECE6] shadow-sm">
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={() => setActiveModule('home')}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-100 text-slate-800 hover:text-emerald-950 font-bold text-xs transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Home</span>
+              </button>
+              <span className="text-slate-300">/</span>
+              <span className="text-xs font-bold text-slate-900 capitalize">
+                {activeModule === 'checkin' ? 'Teacher Check-in' : activeModule === 'settings' ? 'Madrasa Config' : activeModule === 'ibadah' ? 'Ibadah & Habits' : activeModule}
+              </span>
+            </div>
 
-        {/* MODULE 1: Overview */}
-        {activeModule === 'overview' && (
+            <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-100">
+              Focused View
+            </span>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* VIEW 1: HOME (Dashboard KPIs + 7 Section Buttons + Active Faculty preview) */}
+        {/* ========================================================================= */}
+        {activeModule === 'home' && (
           <div className="mt-4 sm:mt-6 space-y-4 sm:space-y-6">
             {/* Stat Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E2ECE6] shadow-sm">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Students</span>
+              <div
+                onClick={() => setActiveModule('students')}
+                className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E2ECE6] shadow-sm hover:border-emerald-300 cursor-pointer transition"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Students</span>
+                  <GraduationCap className="w-4 h-4 text-emerald-600" />
+                </div>
                 <div className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">{approvedStudents.length}</div>
                 <div className="text-[10px] sm:text-[11px] text-emerald-600 font-semibold mt-1">
                   Capacity: {madrasa.student_limit || 500}
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E2ECE6] shadow-sm">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Active Usthads</span>
+              <div
+                onClick={() => setActiveModule('teachers')}
+                className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E2ECE6] shadow-sm hover:border-emerald-300 cursor-pointer transition"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Active Usthads</span>
+                  <Users className="w-4 h-4 text-emerald-600" />
+                </div>
                 <div className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">{activeTeachers.length}</div>
                 <div className="text-[10px] sm:text-[11px] text-slate-500 mt-1">
                   {pendingTeachers.length} pending approval
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E2ECE6] shadow-sm">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Fee Collection</span>
+              <div
+                onClick={() => setActiveModule('fees')}
+                className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E2ECE6] shadow-sm hover:border-emerald-300 cursor-pointer transition"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Fee Collection</span>
+                  <DollarSign className="w-4 h-4 text-emerald-600" />
+                </div>
                 <div className="text-2xl sm:text-3xl font-black text-emerald-700 mt-1">{madrasa.fee_collection_rate || 92}%</div>
                 <div className="text-[10px] sm:text-[11px] text-emerald-600 font-semibold mt-1">Target 95% this term</div>
               </div>
 
-              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E2ECE6] shadow-sm">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Attendance Rate</span>
+              <div
+                onClick={() => setActiveModule('attendance')}
+                className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E2ECE6] shadow-sm hover:border-emerald-300 cursor-pointer transition"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Attendance Rate</span>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                </div>
                 <div className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">{attendanceRate}%</div>
                 <div className="text-[10px] sm:text-[11px] text-emerald-600 font-semibold mt-1">Today's live mark rate</div>
               </div>
@@ -260,8 +340,58 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
               </div>
             )}
 
-            {/* Quick Access to Usthads */}
-            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
+            {/* ========================================================================= */}
+            {/* THE 7 DEDICATED SECTION BUTTONS ON HOME VIEW */}
+            {/* ========================================================================= */}
+            <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">Institution Management Modules</h3>
+                  <p className="text-xs text-slate-500">Tap any module button to open its dedicated view</p>
+                </div>
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                  7 Core Modules
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+                {homeModules.map((m) => {
+                  const Icon = m.icon;
+                  return (
+                    <button
+                      key={m.id}
+                      onClick={() => setActiveModule(m.id)}
+                      className="group p-4 rounded-2xl bg-[#F8FAF9] hover:bg-[#EAF3EE] border border-slate-200/80 hover:border-emerald-300 transition text-left flex flex-col justify-between shadow-2xs hover:shadow-sm"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between mb-3">
+                          <div className="w-9 h-9 rounded-xl bg-white group-hover:bg-[#064E3B] text-emerald-800 group-hover:text-[#22C55E] flex items-center justify-center transition shadow-2xs border border-emerald-100">
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-slate-700 border border-slate-200 group-hover:border-emerald-200">
+                            {m.badge}
+                          </span>
+                        </div>
+                        <h4 className="font-bold text-slate-900 text-xs sm:text-sm group-hover:text-emerald-950">
+                          {m.title}
+                        </h4>
+                        <p className="text-[11px] text-slate-500 line-clamp-2 mt-1 leading-snug">
+                          {m.desc}
+                        </p>
+                      </div>
+
+                      <div className="mt-4 pt-2.5 border-t border-slate-200/60 flex items-center justify-between text-[11px] font-bold text-emerald-700 group-hover:text-emerald-800">
+                        <span>Open Section</span>
+                        <ChevronRight className="w-3.5 h-3.5 transform group-hover:translate-x-0.5 transition" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Quick Access to Active Usthads & Class Rosters */}
+            <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h3 className="font-bold text-slate-900 text-base">Active Usthads & Class Rosters</h3>
@@ -271,37 +401,40 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                   onClick={() => setActiveModule('teachers')}
                   className="text-xs font-bold text-emerald-700 hover:underline flex items-center gap-1"
                 >
-                  View All <ChevronRight className="w-3.5 h-3.5" />
+                  View All ({activeTeachers.length}) <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {activeTeachers.map(teacher => (
-                  <div key={teacher.id} className="p-4 rounded-xl border border-slate-200 bg-[#F2F8F4] flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <h4 className="font-bold text-slate-900 text-sm">{teacher.name}</h4>
-                          <p className="text-xs text-slate-500">s/o {teacher.father_name || 'N/A'}</p>
-                        </div>
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                          Active
-                        </span>
-                      </div>
-
-                      <div className="mt-3 flex flex-wrap gap-1.5">
-                        {teacher.classes?.map((c, i) => (
-                          <span key={i} className="px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-emerald-900 text-[11px] font-semibold">
-                            {c.class_name} {c.division && c.division !== 'None' ? `Div ${c.division}` : ''}
+              {activeTeachers.length === 0 ? (
+                <div className="p-6 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                  <p className="text-xs">No active Usthads registered yet. Share the Universal Join Link above.</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {activeTeachers.slice(0, 6).map(teacher => (
+                    <div key={teacher.id} className="p-4 rounded-2xl border border-slate-200 bg-[#F2F8F4] flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <h4 className="font-bold text-slate-900 text-sm">{teacher.name}</h4>
+                            <p className="text-xs text-slate-500">s/o {teacher.father_name || 'N/A'}</p>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                            Active
                           </span>
-                        ))}
-                      </div>
-                    </div>
+                        </div>
 
-                    <div className="mt-4 pt-3 border-t border-emerald-200/60 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-500 truncate">{teacher.phone}</span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {/* Sadar Usthad Access to Any Usthad's Page */}
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {teacher.classes?.map((c, i) => (
+                            <span key={i} className="px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-emerald-900 text-[11px] font-semibold">
+                              {c.class_name} {c.division && c.division !== 'None' ? `Div ${c.division}` : ''}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="mt-4 pt-3 border-t border-emerald-200/60 flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-500 truncate">{teacher.phone}</span>
                         <button
                           onClick={() => onNavigate({
                             view: 'teacher',
@@ -314,31 +447,20 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                           <Eye className="w-3.5 h-3.5" />
                           <span>Open Page</span>
                         </button>
-                        {/* Remove Usthad button */}
-                        <button
-                          onClick={() => {
-                            if (window.confirm(`Are you sure you want to remove Usthad ${teacher.name} from ${madrasa.name}?`)) {
-                              removeTeacher(teacher.id, teacher.name);
-                            }
-                          }}
-                          title="Remove Usthad from Madrasa"
-                          className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition border border-red-200"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Remove</span>
-                        </button>
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
 
-        {/* MODULE 2: Pending Usthad Approvals Queue */}
+        {/* ========================================================================= */}
+        {/* VIEW 2: APPROVALS (Teacher/Join Approvals) */}
+        {/* ========================================================================= */}
         {activeModule === 'approvals' && (
-          <div className="mt-4 sm:mt-6 bg-white rounded-2xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
+          <div className="mt-4 sm:mt-6 bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Pending Usthad Registrations</h3>
@@ -352,7 +474,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
             </div>
 
             {pendingTeachers.length === 0 ? (
-              <div className="p-8 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+              <div className="p-10 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
                 <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto mb-2" />
                 <h4 className="font-bold text-slate-700">All Usthad Approvals Cleared</h4>
                 <p className="text-xs text-slate-500 mt-1">There are no pending Usthad registration requests at this time.</p>
@@ -411,9 +533,11 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
           </div>
         )}
 
-        {/* MODULE 3: Teachers Directory & Inspection */}
+        {/* ========================================================================= */}
+        {/* VIEW 3: TEACHERS (Faculty List & Usthad Supervised Pages) */}
+        {/* ========================================================================= */}
         {activeModule === 'teachers' && (
-          <div className="mt-4 sm:mt-6 bg-white rounded-2xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
+          <div className="mt-4 sm:mt-6 bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
             <div className="flex items-center justify-between mb-6">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Faculty & Usthads ({activeTeachers.length})</h3>
@@ -423,182 +547,296 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {activeTeachers.map((teacher) => (
-                <div key={teacher.id} className="p-5 rounded-2xl border border-slate-200 bg-white hover:border-emerald-300 transition flex flex-col justify-between shadow-sm">
-                  <div>
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#064E3B] flex items-center justify-center font-bold text-sm">
-                          {teacher.name?.charAt(0) || 'U'}
+            {activeTeachers.length === 0 ? (
+              <div className="p-8 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                <p className="text-xs">No active Usthads found. Approve incoming registrations from the Approvals tab.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {activeTeachers.map((teacher) => (
+                  <div key={teacher.id} className="p-5 rounded-2xl border border-slate-200 bg-white hover:border-emerald-300 transition flex flex-col justify-between shadow-2xs">
+                    <div>
+                      <div className="flex items-start justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#064E3B] flex items-center justify-center font-bold text-sm">
+                            {teacher.name?.charAt(0) || 'U'}
+                          </div>
+                          <div>
+                            <h4 className="font-bold text-slate-900 text-sm">{teacher.name}</h4>
+                            <p className="text-[11px] text-slate-500">s/o {teacher.father_name}</p>
+                          </div>
                         </div>
-                        <div>
-                          <h4 className="font-bold text-slate-900 text-sm">{teacher.name}</h4>
-                          <p className="text-[11px] text-slate-500">s/o {teacher.father_name}</p>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-bold border border-emerald-200">
+                          Active
+                        </span>
+                      </div>
+
+                      <div className="mt-4 text-xs space-y-1 text-slate-600">
+                        <div>Contact: <span className="font-semibold text-slate-800">{teacher.phone}</span></div>
+                        <div className="pt-2">
+                          <span className="text-[11px] font-semibold text-slate-500 block mb-1">Teaching Classes:</span>
+                          <div className="flex flex-wrap gap-1">
+                            {teacher.classes?.map((c, i) => (
+                              <span key={i} className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900 text-xs font-semibold border border-emerald-100">
+                                {c.class_name} {c.division && c.division !== 'None' ? `Div ${c.division}` : ''}
+                              </span>
+                            ))}
+                          </div>
                         </div>
                       </div>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-bold border border-emerald-200">
-                        Active
-                      </span>
                     </div>
 
-                    <div className="mt-4 text-xs space-y-1 text-slate-600">
-                      <div>Contact: <span className="font-semibold text-slate-800">{teacher.phone}</span></div>
-                      <div className="pt-2">
-                        <span className="text-[11px] font-semibold text-slate-500 block mb-1">Teaching Classes:</span>
-                        <div className="flex flex-wrap gap-1">
-                          {teacher.classes?.map((c, i) => (
-                            <span key={i} className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900 text-xs font-semibold border border-emerald-100">
-                              {c.class_name} {c.division && c.division !== 'None' ? `Div ${c.division}` : ''}
-                            </span>
-                          ))}
-                        </div>
+                    <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-slate-400 font-mono">ID: {teacher.id}</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => onNavigate({
+                            view: 'teacher',
+                            madrasaCode: madrasa.code,
+                            teacherId: teacher.id,
+                            isSadarViewing: true
+                          })}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white text-xs font-bold transition shadow-sm"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-emerald-300" />
+                          <span>Open Usthad Page</span>
+                        </button>
+
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`Are you sure you want to remove Usthad ${teacher.name} from this Madrasa? This will delete their faculty record.`)) {
+                              removeTeacher(teacher.id, teacher.name);
+                            }
+                          }}
+                          title="Remove Usthad"
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition border border-red-200"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
                       </div>
                     </div>
                   </div>
-
-                  <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-slate-400 font-mono">ID: {teacher.id}</span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => onNavigate({
-                          view: 'teacher',
-                          madrasaCode: madrasa.code,
-                          teacherId: teacher.id,
-                          isSadarViewing: true
-                        })}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white text-xs font-bold transition shadow-sm"
-                      >
-                        <Eye className="w-3.5 h-3.5 text-emerald-300" />
-                        <span>Open Usthad Page</span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          if (window.confirm(`Are you sure you want to remove Usthad ${teacher.name} from this Madrasa? This will delete their faculty record.`)) {
-                            removeTeacher(teacher.id, teacher.name);
-                          }
-                        }}
-                        title="Remove Usthad"
-                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition border border-red-200"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Remove</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
-        {/* MODULE 4: Students (Strict Boys-First then Girls Roll Number Sorting) */}
+        {/* ========================================================================= */}
+        {/* VIEW 4: STUDENTS (With Enhanced Class + Division Filter & Strict Boys First) */}
+        {/* ========================================================================= */}
         {activeModule === 'students' && (
-          <div className="mt-4 sm:mt-6 bg-white rounded-2xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          <div className="mt-4 sm:mt-6 bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
+            {/* Header & Filter Row */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100 mb-5">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">Student Directory ({displayedStudents.length})</h3>
+                <h3 className="text-lg font-bold text-slate-900">
+                  Student Directory ({displayedStudents.length})
+                </h3>
                 <p className="text-xs text-slate-500">
                   Sorted strictly by <strong>Boys first (Roll 1, 2...)</strong> followed by <strong>Girls (Roll 1, 2...)</strong>.
                 </p>
               </div>
 
-              {/* Class Filter Dropdown */}
-              <div className="flex items-center gap-2">
-                <Filter className="w-4 h-4 text-slate-400" />
-                <span className="text-xs font-semibold text-slate-600">Filter Class:</span>
-                <select
-                  value={selectedClassFilter}
-                  onChange={(e) => setSelectedClassFilter(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold focus:ring-2 focus:ring-[#10B981] outline-none bg-white"
-                >
-                  {distinctClasses.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
+              {/* Class & Division Filters */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
+                  <Filter className="w-3.5 h-3.5 text-slate-500" />
+                  <span className="text-xs font-bold text-slate-600">Class:</span>
+                  <select
+                    value={selectedClassFilter}
+                    onChange={(e) => setSelectedClassFilter(e.target.value)}
+                    className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
+                  >
+                    {classOptions.map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
+                  <span className="text-xs font-bold text-slate-600">Division:</span>
+                  <select
+                    value={selectedDivisionFilter}
+                    onChange={(e) => setSelectedDivisionFilter(e.target.value)}
+                    className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
+                  >
+                    {divisionOptions.map(d => (
+                      <option key={d} value={d}>
+                        {d === 'All' ? 'All Divs' : d === 'None' ? 'No Div' : `Div ${d}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {(selectedClassFilter !== 'All' || selectedDivisionFilter !== 'All') && (
+                  <button
+                    onClick={() => {
+                      setSelectedClassFilter('All');
+                      setSelectedDivisionFilter('All');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
+                  >
+                    Reset Filter
+                  </button>
+                )}
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
-                    <th className="py-3 px-4">Roll #</th>
-                    <th className="py-3 px-4">Gender</th>
-                    <th className="py-3 px-4">Student Name</th>
-                    <th className="py-3 px-4">Class & Div</th>
-                    <th className="py-3 px-4">Parent Name</th>
-                    <th className="py-3 px-4">Phone</th>
-                    <th className="py-3 px-4">Assigned Usthad</th>
-                    <th className="py-3 px-4 text-right">Student Portal</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {displayedStudents.map((st) => {
-                    const isBoy = (st.gender || '').toLowerCase() === 'boy';
-                    const assignedUsthad = teachers.find(t => t.id === st.usthad_id);
+            {/* Quick Class Pills for one-tap filtering */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-3 mb-4 scrollbar-none">
+              {classOptions.map(cls => {
+                const isSelected = selectedClassFilter === cls;
+                return (
+                  <button
+                    key={cls}
+                    onClick={() => setSelectedClassFilter(cls)}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold shrink-0 transition ${
+                      isSelected
+                        ? 'bg-[#064E3B] text-white shadow-xs'
+                        : 'bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-950'
+                    }`}
+                  >
+                    {cls}
+                  </button>
+                );
+              })}
+            </div>
 
-                    return (
-                      <tr key={st.id} className="hover:bg-slate-50/60">
-                        <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                          #{st.roll_number}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                            isBoy ? 'bg-blue-100 text-blue-800' : 'bg-pink-100 text-pink-800'
-                          }`}>
-                            {st.gender}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 font-bold text-slate-900">
-                          {st.name}
-                        </td>
-                        <td className="py-3 px-4 font-medium text-slate-700">
-                          {st.class_name} {st.division && st.division !== 'None' ? `Div ${st.division}` : ''}
-                        </td>
-                        <td className="py-3 px-4 text-slate-600">{st.parent_name || 'N/A'}</td>
-                        <td className="py-3 px-4 font-mono text-slate-600">{st.phone}</td>
-                        <td className="py-3 px-4 text-emerald-900 font-medium">
-                          {assignedUsthad?.name || 'Class Usthad'}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <button
-                            onClick={() => onNavigate({
-                              view: 'student',
-                              madrasaCode: madrasa.code,
-                              studentId: st.id
-                            })}
-                            className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-emerald-900 font-bold text-xs transition"
-                          >
-                            Open Portal
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            {/* Student Table */}
+            {displayedStudents.length === 0 ? (
+              <div className="p-8 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                <p className="text-xs">No approved students found matching the selected class and division.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
+                      <th className="py-3 px-4">Roll #</th>
+                      <th className="py-3 px-4">Gender</th>
+                      <th className="py-3 px-4">Student Name</th>
+                      <th className="py-3 px-4">Class & Div</th>
+                      <th className="py-3 px-4">Parent Name</th>
+                      <th className="py-3 px-4">Phone</th>
+                      <th className="py-3 px-4">Assigned Usthad</th>
+                      <th className="py-3 px-4 text-right">Student Portal</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {displayedStudents.map((st) => {
+                      const isBoy = (st.gender || '').toLowerCase() === 'boy';
+                      const assignedUsthad = teachers.find(t => t.id === st.usthad_id);
+
+                      return (
+                        <tr key={st.id} className="hover:bg-slate-50/60">
+                          <td className="py-3 px-4 font-mono font-bold text-slate-900">
+                            #{st.roll_number}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                              isBoy ? 'bg-blue-100 text-blue-800' : 'bg-pink-100 text-pink-800'
+                            }`}>
+                              {st.gender}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-bold text-slate-900">
+                            {st.name}
+                          </td>
+                          <td className="py-3 px-4 font-medium text-slate-700">
+                            {st.class_name} {st.division && st.division !== 'None' ? `Div ${st.division}` : ''}
+                          </td>
+                          <td className="py-3 px-4 text-slate-600">{st.parent_name || 'N/A'}</td>
+                          <td className="py-3 px-4 font-mono text-slate-600">{st.phone}</td>
+                          <td className="py-3 px-4 text-emerald-900 font-medium">
+                            {assignedUsthad?.name || 'Class Usthad'}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              onClick={() => onNavigate({
+                                view: 'student',
+                                madrasaCode: madrasa.code,
+                                studentId: st.id
+                              })}
+                              className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-emerald-900 font-bold text-xs transition"
+                            >
+                              Open Portal
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* VIEW 5: FEES (Dedicated Fees View) */}
+        {/* ========================================================================= */}
+        {activeModule === 'fees' && (
+          <div className="mt-4 sm:mt-6 bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
+            <div className="flex items-center justify-between mb-6">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">Madrasa Fees & Contributions</h3>
+                <p className="text-xs text-slate-500">Monitor fee collections, outstanding dues, and term targets.</p>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 font-black text-xs">
+                Rate: {madrasa.fee_collection_rate || 92}%
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-100">
+                <span className="text-xs font-bold text-emerald-800">Total Collected This Term</span>
+                <div className="text-2xl font-black text-[#064E3B] mt-1">₹ 2,45,000</div>
+                <div className="text-[11px] text-emerald-700 mt-1 font-semibold">92% of target reached</div>
+              </div>
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-100">
+                <span className="text-xs font-bold text-amber-800">Pending / Outstanding Dues</span>
+                <div className="text-2xl font-black text-amber-700 mt-1">₹ 21,300</div>
+                <div className="text-[11px] text-amber-600 mt-1 font-semibold">Across all active batches</div>
+              </div>
+              <div className="p-4 rounded-2xl bg-blue-50 border border-blue-100">
+                <span className="text-xs font-bold text-blue-800">Concession / Yatheem Grants</span>
+                <div className="text-2xl font-black text-blue-900 mt-1">14 Students</div>
+                <div className="text-[11px] text-blue-600 mt-1 font-semibold">Full scholarship waiver</div>
+              </div>
+            </div>
+
+            <div className="p-6 text-center text-slate-500 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+              <CreditCard className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+              <h4 className="font-bold text-slate-700 text-sm">Online & Offline Fee Ledger Active</h4>
+              <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                Detailed student-by-student fee receipt slips and automated payment reminders sync directly with each student's registered parent phone.
+              </p>
             </div>
           </div>
         )}
 
-        {/* MODULE 5: Attendance */}
+        {/* ========================================================================= */}
+        {/* VIEW 6: ATTENDANCE (Dedicated View from Home) */}
+        {/* ========================================================================= */}
         {activeModule === 'attendance' && (
-          <div className="mt-4 sm:mt-6 bg-white rounded-2xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
+          <div className="mt-4 sm:mt-6 bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
             <h3 className="text-lg font-bold text-slate-900 mb-1">Madrasa Attendance Records</h3>
             <p className="text-xs text-slate-500 mb-6">Real-time attendance logs synchronized from class Usthads.</p>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-100">
+              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-100">
                 <span className="text-xs font-bold text-emerald-800">Total Present Today</span>
                 <div className="text-2xl font-black text-[#064E3B] mt-1">{presentCount} Students</div>
               </div>
-              <div className="p-4 rounded-xl bg-red-50 border border-red-100">
+              <div className="p-4 rounded-2xl bg-red-50 border border-red-100">
                 <span className="text-xs font-bold text-red-800">Total Absent Today</span>
                 <div className="text-2xl font-black text-red-700 mt-1">
                   {todayAttendance.length - presentCount} Students
                 </div>
               </div>
-              <div className="p-4 rounded-xl bg-blue-50 border border-blue-100">
+              <div className="p-4 rounded-2xl bg-blue-50 border border-blue-100">
                 <span className="text-xs font-bold text-blue-800">Recorded Rate</span>
                 <div className="text-2xl font-black text-blue-900 mt-1">{attendanceRate}%</div>
               </div>
@@ -638,25 +876,86 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
           </div>
         )}
 
-        {/* Other modules: Teacher Check-in, Fees, Exams, Notifications, Reports, Settings */}
-        {['checkin', 'fees', 'exams', 'notifications', 'reports', 'settings'].includes(activeModule) && (
-          <div className="mt-4 sm:mt-6 bg-white rounded-2xl p-6 sm:p-8 border border-[#E2ECE6] shadow-sm text-center">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-[#064E3B] flex items-center justify-center mx-auto mb-3">
-              {activeModule === 'checkin' && <UserCheck className="w-7 h-7" />}
-              {activeModule === 'fees' && <DollarSign className="w-7 h-7" />}
-              {activeModule === 'exams' && <Award className="w-7 h-7" />}
-              {activeModule === 'notifications' && <Bell className="w-7 h-7" />}
-              {activeModule === 'reports' && <BookOpen className="w-7 h-7" />}
-              {activeModule === 'settings' && <Settings className="w-7 h-7" />}
+        {/* ========================================================================= */}
+        {/* OTHER DEDICATED MODULES: Check-in, Exams, Notices, Reports, Config, Ibadah */}
+        {/* ========================================================================= */}
+        {['checkin', 'exams', 'notifications', 'reports', 'settings', 'ibadah'].includes(activeModule) && (
+          <div className="mt-4 sm:mt-6 bg-white rounded-3xl p-6 sm:p-10 border border-[#E2ECE6] shadow-sm text-center">
+            <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-[#064E3B] flex items-center justify-center mx-auto mb-4 border border-emerald-100">
+              {activeModule === 'checkin' && <UserCheck className="w-8 h-8" />}
+              {activeModule === 'exams' && <Award className="w-8 h-8" />}
+              {activeModule === 'notifications' && <Bell className="w-8 h-8" />}
+              {activeModule === 'reports' && <BookOpen className="w-8 h-8" />}
+              {activeModule === 'settings' && <Settings className="w-8 h-8" />}
+              {activeModule === 'ibadah' && <Heart className="w-8 h-8 text-rose-600" />}
             </div>
-            <h3 className="text-lg font-bold text-slate-900 capitalize">
-              {activeModule === 'checkin' ? 'Teacher Check-in & Biometrics' : activeModule === 'settings' ? 'Madrasa Configuration & Rules' : activeModule} Management
+            <h3 className="text-xl font-bold text-slate-900 capitalize">
+              {activeModule === 'checkin'
+                ? 'Teacher Check-in & Biometrics'
+                : activeModule === 'settings'
+                ? 'Madrasa Configuration & Rules'
+                : activeModule === 'ibadah'
+                ? 'Ibadah & Daily Spiritual Tracking'
+                : `${activeModule} Management`}
             </h3>
-            <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-              Active module for {madrasa.name}. All records and updates sync continuously with Google Cloud Firestore.
+            <p className="text-xs text-slate-500 max-w-lg mx-auto mt-2 leading-relaxed">
+              Dedicated management console for {madrasa.name}. All records and updates sync continuously with Google Cloud Firestore in real time.
             </p>
+
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <button
+                onClick={() => setActiveModule('home')}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition"
+              >
+                Return to Home
+              </button>
+            </div>
           </div>
         )}
+      </div>
+
+      {/* ========================================================================= */}
+      {/* BOTTOM FIXED BAR — EXACT 5 BUTTONS (Home, Approvals, Teachers, Students, Fees) */}
+      {/* ========================================================================= */}
+      <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2ECE6] shadow-xl">
+        <div className="max-w-lg mx-auto px-2 py-1.5 flex items-center justify-around">
+          {bottomNavItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeModule === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveModule(item.id)}
+                className={`relative flex flex-col items-center justify-center py-1.5 px-3 rounded-2xl transition ${
+                  isActive
+                    ? 'text-[#064E3B] font-black'
+                    : 'text-slate-500 hover:text-slate-800 font-semibold'
+                }`}
+              >
+                <div className={`relative p-1 rounded-xl transition ${
+                  isActive ? 'bg-emerald-100 text-[#064E3B]' : 'bg-transparent text-slate-500'
+                }`}>
+                  <Icon className="w-5 h-5 shrink-0" />
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span
+                      className={`absolute -top-1 -right-1.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black flex items-center justify-center text-white leading-none ${item.badgeColor || 'bg-emerald-600'}`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
+                <span className={`text-[10.5px] mt-0.5 tracking-tight ${
+                  isActive ? 'text-[#064E3B] font-bold' : 'text-slate-600'
+                }`}>
+                  {item.label}
+                </span>
+                {isActive && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] mt-0.5" />
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
