@@ -3,23 +3,53 @@ import { useData } from '../context/DataContext';
 import { BrandLogo } from '../components/BrandLogo';
 import {
   UserCheck, GraduationCap, School, Plus, Trash2, CheckCircle2,
-  Phone, ArrowRight, Sparkles, AlertCircle
+  Phone, ArrowRight, Sparkles, AlertCircle, Clock, Search, LogIn, RefreshCw
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
+// Normalization helpers for robust matching
+function normalizePhone(p) {
+  if (!p) return '';
+  const digits = p.replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function normalizeName(n) {
+  if (!n) return '';
+  return n.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 export default function JoinLandingPage({ madrasaCode, onNavigate }) {
-  const { madrasas, teachers, registerUsthad, registerStudent, showToast } = useData();
+  const {
+    madrasas,
+    teachers,
+    students,
+    registerUsthad,
+    registerStudent,
+    showToast
+  } = useData();
 
   // Find madrasa
   const currentMadrasa = madrasas.find(
     m => (m.code || '').trim().toUpperCase() === (madrasaCode || '').trim().toUpperCase()
   );
 
-  // Active form choice: 'usthad' or 'student'
+  // Active role choice: 'usthad' or 'student'
   const [roleChoice, setRoleChoice] = useState('student');
-  const [submittedSuccess, setSubmittedSuccess] = useState(null); // { type: 'usthad'|'student', data }
 
-  // Usthad Form State
+  // Sub-toggle for each role: 'new' (New Join) or 'already' (Already Joined)
+  const [usthadMode, setUsthadMode] = useState('new'); // 'new' | 'already'
+  const [studentMode, setStudentMode] = useState('new'); // 'new' | 'already'
+
+  // Success screen after submitting a New Join form
+  const [submittedSuccess, setSubmittedSuccess] = useState(null);
+
+  // "Already Joined" form fields
+  const [alreadyName, setAlreadyName] = useState('');
+  const [alreadyPhone, setAlreadyPhone] = useState('');
+  const [lookupResult, setLookupResult] = useState(null); // { type: 'usthad'|'student', status: 'approved'|'pending'|'not_found', record: ... }
+
+  // Usthad Registration Form State
   const [usthadName, setUsthadName] = useState('');
   const [usthadFatherName, setUsthadFatherName] = useState('');
   const [usthadPhone, setUsthadPhone] = useState('');
@@ -27,7 +57,7 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
     { class_name: 'Class 5', division: 'A' }
   ]);
 
-  // Student Form State
+  // Student Registration Form State
   const [studentName, setStudentName] = useState('');
   const [parentName, setParentName] = useState('');
   const [studentPhone, setStudentPhone] = useState('');
@@ -53,7 +83,7 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
     setUsthadClasses(updated);
   };
 
-  // Submit Usthad Form
+  // Submit Usthad New Registration
   const handleSubmitUsthad = async (e) => {
     e.preventDefault();
     if (!usthadName || !usthadFatherName || !usthadPhone) {
@@ -82,7 +112,7 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
     }
   };
 
-  // Submit Student Form
+  // Submit Student New Registration
   const handleSubmitStudent = async (e) => {
     e.preventDefault();
     if (!studentName || !parentName || !studentPhone || !rollNumber) {
@@ -116,8 +146,73 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
     }
   };
 
+  // Handle "Already Joined" lookup for Usthad or Student
+  const handleAlreadyJoinedLookup = (e) => {
+    e.preventDefault();
+    setLookupResult(null);
+
+    const normQueryName = normalizeName(alreadyName);
+    const normQueryPhone = normalizePhone(alreadyPhone);
+
+    if (!normQueryName || !normQueryPhone) {
+      showToast('Please enter both Name and Phone Number to look up your record', 'error');
+      return;
+    }
+
+    if (roleChoice === 'usthad') {
+      const match = teachers.find(t => {
+        const matchMadrasa = (t.madrasa_code || '').trim().toUpperCase() === madrasaCode.trim().toUpperCase();
+        if (!matchMadrasa) return false;
+
+        const tName = normalizeName(t.name);
+        const tPhone = normalizePhone(t.phone);
+
+        const phoneMatches = tPhone && normQueryPhone && (tPhone === normQueryPhone || tPhone.endsWith(normQueryPhone) || normQueryPhone.endsWith(tPhone));
+        const nameMatches = tName.includes(normQueryName) || normQueryName.includes(tName);
+
+        return phoneMatches && nameMatches;
+      });
+
+      if (match) {
+        if (match.approvalStatus === 'Approved') {
+          setLookupResult({ type: 'usthad', status: 'approved', record: match });
+          showToast(`Welcome back, Usthad ${match.name}!`);
+        } else {
+          setLookupResult({ type: 'usthad', status: 'pending', record: match });
+        }
+      } else {
+        setLookupResult({ type: 'usthad', status: 'not_found' });
+      }
+    } else {
+      // Student lookup
+      const match = students.find(s => {
+        const matchMadrasa = (s.madrasa_code || '').trim().toUpperCase() === madrasaCode.trim().toUpperCase();
+        if (!matchMadrasa) return false;
+
+        const sName = normalizeName(s.name);
+        const sPhone = normalizePhone(s.phone);
+
+        const phoneMatches = sPhone && normQueryPhone && (sPhone === normQueryPhone || sPhone.endsWith(normQueryPhone) || normQueryPhone.endsWith(sPhone));
+        const nameMatches = sName.includes(normQueryName) || normQueryName.includes(sName);
+
+        return phoneMatches && nameMatches;
+      });
+
+      if (match) {
+        if (match.approvalStatus === 'Approved') {
+          setLookupResult({ type: 'student', status: 'approved', record: match });
+          showToast(`Welcome back, ${match.name}!`);
+        } else {
+          setLookupResult({ type: 'student', status: 'pending', record: match });
+        }
+      } else {
+        setLookupResult({ type: 'student', status: 'not_found' });
+      }
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#071326] via-[#042F24] to-[#064E3B] py-10 px-4 sm:px-6">
+    <div className="min-h-screen bg-gradient-to-br from-[#071326] via-[#042F24] to-[#064E3B] py-8 sm:py-12 px-3 sm:px-6">
       <div className="max-w-2xl mx-auto">
         {/* Brand Header */}
         <div className="text-center mb-6">
@@ -125,16 +220,16 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
             <BrandLogo size={42} variant="dark" />
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Institutional Registration Portal
+            Institutional Registration & Join Portal
           </h1>
           <p className="text-emerald-200/90 text-xs sm:text-sm mt-1">
-            Official enrollment link for {currentMadrasa?.name || madrasaCode}
+            Official portal for {currentMadrasa?.name || madrasaCode}
           </p>
         </div>
 
-        {/* Success Screen after submission */}
+        {/* Success Screen after New Join submission */}
         {submittedSuccess ? (
-          <div className="bg-white rounded-3xl p-8 shadow-2xl text-center border border-emerald-300">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-2xl text-center border border-emerald-300">
             <div className="w-16 h-16 rounded-full bg-emerald-100 text-[#064E3B] flex items-center justify-center mx-auto mb-4">
               <CheckCircle2 className="w-10 h-10 text-[#22C55E]" />
             </div>
@@ -173,7 +268,7 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                 <div className="mt-4 p-4 rounded-2xl bg-emerald-50/70 border border-emerald-100 text-xs text-left max-w-sm mx-auto">
                   <div className="font-bold text-emerald-950 mb-1">Assigned Class Usthad:</div>
                   <div className="text-emerald-900 font-semibold text-sm">
-                    {submittedSuccess.assignedUsthad ? submittedSuccess.assignedUsthad.name : 'Class Usthad (Darul Huda)'}
+                    {submittedSuccess.assignedUsthad ? submittedSuccess.assignedUsthad.name : 'Class Usthad'}
                   </div>
                   <div className="text-[11px] text-emerald-700 mt-1">
                     Your request will appear in your Usthad's pending queue with an "Accept Request" button.
@@ -189,19 +284,13 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
               >
                 Submit Another Registration
               </button>
-              <button
-                onClick={() => onNavigate({ view: 'superadmin' })}
-                className="px-6 py-2.5 rounded-xl bg-[#064E3B] text-white font-bold text-xs hover:bg-[#042F24] transition shadow-md"
-              >
-                Return to Home Hub
-              </button>
             </div>
           </div>
         ) : (
           /* Main Form Card */
-          <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-emerald-900/30">
+          <div className="bg-white rounded-3xl p-5 sm:p-8 shadow-2xl border border-emerald-900/30">
             {/* Auto-filled & Locked Madrasa Header */}
-            <div className="p-4 rounded-2xl bg-[#F2F8F4] border border-[#E2ECE6] mb-6 flex items-center justify-between">
+            <div className="p-4 rounded-2xl bg-[#F2F8F4] border border-[#E2ECE6] mb-5 flex items-center justify-between">
               <div>
                 <span className="text-[10px] uppercase font-bold text-slate-400">Institutional Registry</span>
                 <h2 className="text-base font-extrabold text-slate-900 leading-tight">
@@ -214,12 +303,15 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
               </div>
             </div>
 
-            {/* Role Choice Switcher: "Usthad" vs "Are you a Student?" */}
-            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-100 mb-6">
+            {/* Primary Role Choice Switcher: "Usthad" vs "Are you a Student?" */}
+            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-100 mb-5">
               <button
                 type="button"
-                onClick={() => setRoleChoice('usthad')}
-                className={`py-3 px-4 rounded-xl font-bold text-xs transition flex items-center justify-center gap-2 ${
+                onClick={() => {
+                  setRoleChoice('usthad');
+                  setLookupResult(null);
+                }}
+                className={`py-2.5 px-3 rounded-xl font-bold text-xs transition flex items-center justify-center gap-2 ${
                   roleChoice === 'usthad'
                     ? 'bg-[#064E3B] text-white shadow-md'
                     : 'text-slate-600 hover:text-slate-900'
@@ -231,8 +323,11 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
 
               <button
                 type="button"
-                onClick={() => setRoleChoice('student')}
-                className={`py-3 px-4 rounded-xl font-bold text-xs transition flex items-center justify-center gap-2 ${
+                onClick={() => {
+                  setRoleChoice('student');
+                  setLookupResult(null);
+                }}
+                className={`py-2.5 px-3 rounded-xl font-bold text-xs transition flex items-center justify-center gap-2 ${
                   roleChoice === 'student'
                     ? 'bg-[#064E3B] text-white shadow-md'
                     : 'text-slate-600 hover:text-slate-900'
@@ -243,314 +338,626 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
               </button>
             </div>
 
-            {/* FORM 1: USTHAD REGISTRATION */}
+            {/* SUB-TOGGLE: "New Join" vs "Already Joined" */}
+            <div className="flex items-center justify-center gap-2 mb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  if (roleChoice === 'usthad') setUsthadMode('new');
+                  else setStudentMode('new');
+                  setLookupResult(null);
+                }}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition border ${
+                  (roleChoice === 'usthad' ? usthadMode : studentMode) === 'new'
+                    ? 'bg-[#10B981] text-white border-[#10B981] shadow-xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                + New Join
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (roleChoice === 'usthad') setUsthadMode('already');
+                  else setStudentMode('already');
+                  setLookupResult(null);
+                }}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition border ${
+                  (roleChoice === 'usthad' ? usthadMode : studentMode) === 'already'
+                    ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                ✓ Already Joined
+              </button>
+            </div>
+
+            {/* SECTION A: USTHAD SECTION */}
             {roleChoice === 'usthad' && (
-              <form onSubmit={handleSubmitUsthad} className="space-y-4 text-xs">
-                <div className="border-b border-slate-100 pb-2">
-                  <h3 className="font-bold text-slate-900 text-sm">Usthad Registration & Class Assignment</h3>
-                  <p className="text-slate-500 text-[11px]">
-                    Register your details. Sadar Usthad will approve and activate your teaching portal.
-                  </p>
-                </div>
-
-                {/* Auto-filled & locked Madrasa fields */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">Madrasa Name (Auto)</label>
-                    <input
-                      type="text"
-                      readOnly
-                      disabled
-                      value={currentMadrasa?.name || madrasaCode}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-medium cursor-not-allowed select-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">Madrasa Number / Code (Auto)</label>
-                    <input
-                      type="text"
-                      readOnly
-                      disabled
-                      value={madrasaCode}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-emerald-800 font-mono font-bold cursor-not-allowed select-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Usthad Full Name *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Usthad Abdul Rasheed"
-                      value={usthadName}
-                      onChange={(e) => setUsthadName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Father's Name *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Muhammad Musliyar"
-                      value={usthadFatherName}
-                      onChange={(e) => setUsthadFatherName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Phone / WhatsApp Number *</label>
-                  <input
-                    type="tel"
-                    required
-                    placeholder="+91 94471 22334"
-                    value={usthadPhone}
-                    onChange={(e) => setUsthadPhone(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
-                  />
-                </div>
-
-                {/* Dynamic Classes & Divisions */}
-                <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-100 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="font-bold text-emerald-950 text-xs">Assigned Classes & Divisions</span>
-                      <p className="text-[11px] text-emerald-700">Select which classes you teach at this Madrasa</p>
+              <>
+                {/* 1. USTHAD "ALREADY JOINED" FLOW */}
+                {usthadMode === 'already' && (
+                  <div className="space-y-4 text-xs">
+                    <div className="border-b border-slate-100 pb-2">
+                      <h3 className="font-bold text-slate-900 text-sm">Usthad Portal Access (Already Joined)</h3>
+                      <p className="text-slate-500 text-[11px]">
+                        Enter your registered Name and Phone Number to verify your approval status and access your Usthad portal.
+                      </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleAddClass}
-                      className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#064E3B] text-white font-bold text-[11px] hover:bg-[#042F24] transition shadow-sm"
-                    >
-                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                      <span>+ Add Other Class</span>
-                    </button>
-                  </div>
 
-                  <div className="space-y-2">
-                    {usthadClasses.map((item, index) => (
-                      <div key={index} className="flex items-center gap-2 bg-white p-2.5 rounded-xl border border-emerald-200 shadow-2xs">
-                        <div className="flex-1">
-                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Class</label>
-                          <select
-                            value={item.class_name}
-                            onChange={(e) => handleUpdateClass(index, 'class_name', e.target.value)}
-                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-medium outline-none"
-                          >
-                            {['Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'].map(c => (
-                              <option key={c} value={c}>{c}</option>
-                            ))}
-                          </select>
-                        </div>
+                    <form onSubmit={handleAlreadyJoinedLookup} className="space-y-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Usthad Name *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Usthad Abdul Rasheed"
+                          value={alreadyName}
+                          onChange={(e) => setAlreadyName(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                        />
+                      </div>
 
-                        <div className="flex-1">
-                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Division</label>
-                          <select
-                            value={item.division}
-                            onChange={(e) => handleUpdateClass(index, 'division', e.target.value)}
-                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-medium outline-none"
-                          >
-                            <option value="A">Division A</option>
-                            <option value="B">Division B</option>
-                            <option value="C">Division C</option>
-                            <option value="D">Division D</option>
-                            <option value="None">No Division</option>
-                          </select>
-                        </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Registered Phone / WhatsApp *</label>
+                        <input
+                          type="tel"
+                          required
+                          placeholder="+91 94471 22334"
+                          value={alreadyPhone}
+                          onChange={(e) => setAlreadyPhone(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                        />
+                      </div>
 
-                        {usthadClasses.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveClass(index)}
-                            className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 mt-4"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                      <button
+                        type="submit"
+                        className="w-full py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-2"
+                      >
+                        <LogIn className="w-4 h-4 text-[#22C55E]" />
+                        <span>Join / Access Usthad Portal</span>
+                      </button>
+                    </form>
+
+                    {/* Lookup Result Feedback */}
+                    {lookupResult && (
+                      <div className="mt-4 pt-4 border-t border-slate-100 animate-fade-in">
+                        {/* CASE 1: APPROVED */}
+                        {lookupResult.status === 'approved' && (
+                          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-3">
+                            <div className="flex items-center gap-2">
+                              <CheckCircle2 className="w-5 h-5 text-[#22C55E]" />
+                              <div>
+                                <h4 className="font-black text-emerald-950 text-sm">Approved & Active Usthad</h4>
+                                <span className="text-[11px] text-emerald-700">Profile verified in Cloud Firestore</span>
+                              </div>
+                            </div>
+
+                            <div className="bg-white p-3 rounded-xl border border-emerald-200 text-slate-700 space-y-1">
+                              <div>Usthad: <strong className="text-slate-900">{lookupResult.record.name}</strong></div>
+                              <div>Father's Name: {lookupResult.record.father_name}</div>
+                              <div>Teaching Classes: {lookupResult.record.classes?.map(c => `${c.class_name} ${c.division && c.division !== 'None' ? `Div ${c.division}` : ''}`).join(', ')}</div>
+                            </div>
+
+                            <button
+                              onClick={() => onNavigate({
+                                view: 'teacher',
+                                madrasaCode: madrasaCode,
+                                teacherId: lookupResult.record.id
+                              })}
+                              className="w-full py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-1.5"
+                            >
+                              <span>Enter Usthad Portal</span>
+                              <ArrowRight className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+
+                        {/* CASE 2: PENDING APPROVAL */}
+                        {lookupResult.status === 'pending' && (
+                          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
+                            <div className="flex items-center gap-2">
+                              <Clock className="w-5 h-5 text-amber-600" />
+                              <div>
+                                <h4 className="font-black text-amber-950 text-sm">Request Pending Approval</h4>
+                                <span className="text-[11px] text-amber-700">Awaiting Sadar Usthad confirmation</span>
+                              </div>
+                            </div>
+
+                            <p className="text-xs text-amber-800 leading-relaxed">
+                              Your registration was submitted successfully. <strong>Sadar Usthad ({currentMadrasa?.sadar_name || 'Madrasa Admin'})</strong> has not approved your profile yet. Once approved, you can enter your portal.
+                            </p>
+
+                            <div className="bg-white p-3 rounded-xl border border-amber-200 text-slate-700 text-xs space-y-1">
+                              <div>Submitted Name: <strong className="text-slate-900">{lookupResult.record.name}</strong></div>
+                              <div>Phone: {lookupResult.record.phone}</div>
+                              <div>Requested Classes: {lookupResult.record.classes?.map(c => `${c.class_name} ${c.division || ''}`).join(', ')}</div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* CASE 3: NOT FOUND / REMOVED */}
+                        {lookupResult.status === 'not_found' && (
+                          <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-3 text-center">
+                            <AlertCircle className="w-8 h-8 text-red-500 mx-auto" />
+                            <div>
+                              <h4 className="font-bold text-red-950 text-xs sm:text-sm">No Active Usthad Record Found</h4>
+                              <p className="text-[11px] text-red-700 mt-1">
+                                No Usthad profile was found matching "{alreadyName}" and "{alreadyPhone}" for Madrasa {madrasaCode}. The profile may not exist or was removed.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setUsthadMode('new');
+                                setUsthadName(alreadyName);
+                                setUsthadPhone(alreadyPhone);
+                                setLookupResult(null);
+                              }}
+                              className="px-4 py-2 rounded-xl bg-[#064E3B] text-white font-bold text-xs"
+                            >
+                              Fill New Join Registration Form
+                            </button>
+                          </div>
                         )}
                       </div>
-                    ))}
+                    )}
                   </div>
-                </div>
+                )}
 
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 mt-4"
-                >
-                  <span>Submit Usthad Registration</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </form>
+                {/* 2. USTHAD "NEW JOIN" FORM */}
+                {usthadMode === 'new' && (
+                  <form onSubmit={handleSubmitUsthad} className="space-y-4 text-xs">
+                    <div className="border-b border-slate-100 pb-2">
+                      <h3 className="font-bold text-slate-900 text-sm">Usthad Registration & Class Assignment</h3>
+                      <p className="text-slate-500 text-[11px]">
+                        Register your details. Sadar Usthad will approve and activate your teaching portal.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-600 mb-1">Madrasa Name (Auto)</label>
+                        <input
+                          type="text"
+                          readOnly
+                          disabled
+                          value={currentMadrasa?.name || madrasaCode}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-medium cursor-not-allowed select-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-600 mb-1">Madrasa Code (Auto)</label>
+                        <input
+                          type="text"
+                          readOnly
+                          disabled
+                          value={madrasaCode}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-emerald-800 font-mono font-bold cursor-not-allowed select-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Usthad Full Name *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Usthad Abdul Rasheed"
+                          value={usthadName}
+                          onChange={(e) => setUsthadName(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Father's Name *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Muhammad Musliyar"
+                          value={usthadFatherName}
+                          onChange={(e) => setUsthadFatherName(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Phone / WhatsApp Number *</label>
+                      <input
+                        type="tel"
+                        required
+                        placeholder="+91 94471 22334"
+                        value={usthadPhone}
+                        onChange={(e) => setUsthadPhone(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                      />
+                    </div>
+
+                    {/* Dynamic Classes & Divisions */}
+                    <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-100 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="font-bold text-emerald-950 text-xs">Assigned Classes & Divisions</span>
+                          <p className="text-[11px] text-emerald-700">Select which classes you teach at this Madrasa</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleAddClass}
+                          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#064E3B] text-white font-bold text-[11px] hover:bg-[#042F24] transition shadow-sm"
+                        >
+                          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                          <span>+ Add Other Class</span>
+                        </button>
+                      </div>
+
+                      <div className="space-y-2">
+                        {usthadClasses.map((item, index) => (
+                          <div key={index} className="flex items-center gap-2 bg-white p-2.5 rounded-xl border border-emerald-200 shadow-2xs">
+                            <div className="flex-1">
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Class</label>
+                              <select
+                                value={item.class_name}
+                                onChange={(e) => handleUpdateClass(index, 'class_name', e.target.value)}
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-medium outline-none"
+                              >
+                                {['Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'].map(c => (
+                                  <option key={c} value={c}>{c}</option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="flex-1">
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Division</label>
+                              <select
+                                value={item.division}
+                                onChange={(e) => handleUpdateClass(index, 'division', e.target.value)}
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-medium outline-none"
+                              >
+                                <option value="A">Division A</option>
+                                <option value="B">Division B</option>
+                                <option value="C">Division C</option>
+                                <option value="D">Division D</option>
+                                <option value="None">No Division</option>
+                              </select>
+                            </div>
+
+                            {usthadClasses.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveClass(index)}
+                                className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 mt-4"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full py-3 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 mt-4"
+                    >
+                      <span>Submit Usthad Registration</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </form>
+                )}
+              </>
             )}
 
-            {/* FORM 2: STUDENT REGISTRATION */}
+            {/* SECTION B: STUDENT SECTION */}
             {roleChoice === 'student' && (
-              <form onSubmit={handleSubmitStudent} className="space-y-4 text-xs">
-                <div className="border-b border-slate-100 pb-2">
-                  <h3 className="font-bold text-slate-900 text-sm">Student Enrollment Form</h3>
-                  <p className="text-slate-500 text-[11px]">
-                    Automatic Usthad assignment based on your selected Class & Division.
-                  </p>
-                </div>
-
-                {/* Auto-filled & locked Madrasa fields */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">Madrasa Name (Auto)</label>
-                    <input
-                      type="text"
-                      readOnly
-                      disabled
-                      value={currentMadrasa?.name || madrasaCode}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-medium cursor-not-allowed select-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">Madrasa Number / Code (Auto)</label>
-                    <input
-                      type="text"
-                      readOnly
-                      disabled
-                      value={madrasaCode}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-emerald-800 font-mono font-bold cursor-not-allowed select-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Student Full Name *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Ahmad Bilal"
-                      value={studentName}
-                      onChange={(e) => setStudentName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Parent / Guardian Name *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Bilal Haji"
-                      value={parentName}
-                      onChange={(e) => setParentName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Phone / WhatsApp *</label>
-                    <input
-                      type="tel"
-                      required
-                      placeholder="+91 98470 12345"
-                      value={studentPhone}
-                      onChange={(e) => setStudentPhone(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
-                    />
-                  </div>
-
-                  {/* Gender: Boy / Girl */}
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Gender *</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setGender('Boy')}
-                        className={`py-2 px-3 rounded-xl border text-xs font-bold transition ${
-                          gender === 'Boy'
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        Boy
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setGender('Girl')}
-                        className={`py-2 px-3 rounded-xl border text-xs font-bold transition ${
-                          gender === 'Girl'
-                            ? 'bg-pink-600 text-white border-pink-600 shadow-sm'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        Girl
-                      </button>
+              <>
+                {/* 1. STUDENT "ALREADY JOINED" FLOW */}
+                {studentMode === 'already' && (
+                  <div className="space-y-4 text-xs">
+                    <div className="border-b border-slate-100 pb-2">
+                      <h3 className="font-bold text-slate-900 text-sm">Student Portal Access (Already Joined)</h3>
+                      <p className="text-slate-500 text-[11px]">
+                        Enter your registered Student Name and Phone Number to check your status and access your portal.
+                      </p>
                     </div>
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Class *</label>
-                    <select
-                      value={selectedClass}
-                      onChange={(e) => setSelectedClass(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium outline-none"
+                    <form onSubmit={handleAlreadyJoinedLookup} className="space-y-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Student Full Name *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Ahmad Bilal"
+                          value={alreadyName}
+                          onChange={(e) => setAlreadyName(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Registered Phone / WhatsApp *</label>
+                        <input
+                          type="tel"
+                          required
+                          placeholder="+91 98470 11111"
+                          value={alreadyPhone}
+                          onChange={(e) => setAlreadyPhone(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="w-full py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-2"
+                      >
+                        <LogIn className="w-4 h-4 text-[#22C55E]" />
+                        <span>Join / Access Student Portal</span>
+                      </button>
+                    </form>
+
+                    {/* Lookup Result Feedback */}
+                    {lookupResult && (
+                      <div className="mt-4 pt-4 border-t border-slate-100 animate-fade-in">
+                        {/* CASE 1: APPROVED */}
+                        {lookupResult.status === 'approved' && (
+                          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-3">
+                            <div className="flex items-center gap-2">
+                              <CheckCircle2 className="w-5 h-5 text-[#22C55E]" />
+                              <div>
+                                <h4 className="font-black text-emerald-950 text-sm">Approved Student Profile</h4>
+                                <span className="text-[11px] text-emerald-700">Enrolled and active in class roster</span>
+                              </div>
+                            </div>
+
+                            <div className="bg-white p-3.5 rounded-xl border border-emerald-200 text-slate-700 space-y-1.5 text-xs">
+                              <div className="flex justify-between items-center">
+                                <span className="font-bold text-slate-900 text-sm">{lookupResult.record.name}</span>
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-mono font-bold text-[10px]">
+                                  Roll #{lookupResult.record.roll_number}
+                                </span>
+                              </div>
+                              <div className="text-slate-600">
+                                Class: <strong className="text-slate-900">{lookupResult.record.class_name} {lookupResult.record.division && lookupResult.record.division !== 'None' ? `Div ${lookupResult.record.division}` : ''}</strong>
+                              </div>
+                              <div className="text-slate-600">
+                                Gender: <strong>{lookupResult.record.gender}</strong> | Parent: <strong>{lookupResult.record.parent_name}</strong>
+                              </div>
+                            </div>
+
+                            <button
+                              onClick={() => onNavigate({
+                                view: 'student',
+                                madrasaCode: madrasaCode,
+                                studentId: lookupResult.record.id
+                              })}
+                              className="w-full py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-1.5"
+                            >
+                              <span>Open Student Portal</span>
+                              <ArrowRight className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+
+                        {/* CASE 2: PENDING APPROVAL */}
+                        {lookupResult.status === 'pending' && (
+                          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
+                            <div className="flex items-center gap-2">
+                              <Clock className="w-5 h-5 text-amber-600" />
+                              <div>
+                                <h4 className="font-black text-amber-950 text-sm">Request Pending Usthad Approval</h4>
+                                <span className="text-[11px] text-amber-700">Awaiting teacher confirmation</span>
+                              </div>
+                            </div>
+
+                            <p className="text-xs text-amber-800 leading-relaxed">
+                              Your request has been registered and delivered to your Class Usthad for acceptance. You will be able to access your student portal once accepted.
+                            </p>
+
+                            <div className="bg-white p-3 rounded-xl border border-amber-200 text-slate-700 text-xs space-y-1">
+                              <div>Student Name: <strong className="text-slate-900">{lookupResult.record.name}</strong></div>
+                              <div>Class & Div: {lookupResult.record.class_name} {lookupResult.record.division || ''} (Roll #{lookupResult.record.roll_number})</div>
+                              <div>Parent: {lookupResult.record.parent_name}</div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* CASE 3: NOT FOUND / REMOVED */}
+                        {lookupResult.status === 'not_found' && (
+                          <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-3 text-center">
+                            <AlertCircle className="w-8 h-8 text-red-500 mx-auto" />
+                            <div>
+                              <h4 className="font-bold text-red-950 text-xs sm:text-sm">No Active Student Record Found</h4>
+                              <p className="text-[11px] text-red-700 mt-1">
+                                No student profile was found matching "{alreadyName}" and "{alreadyPhone}" for Madrasa {madrasaCode}. The profile may not exist or was removed.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStudentMode('new');
+                                setStudentName(alreadyName);
+                                setStudentPhone(alreadyPhone);
+                                setLookupResult(null);
+                              }}
+                              className="px-4 py-2 rounded-xl bg-[#064E3B] text-white font-bold text-xs"
+                            >
+                              Fill New Join Enrollment Form
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 2. STUDENT "NEW JOIN" FORM */}
+                {studentMode === 'new' && (
+                  <form onSubmit={handleSubmitStudent} className="space-y-4 text-xs">
+                    <div className="border-b border-slate-100 pb-2">
+                      <h3 className="font-bold text-slate-900 text-sm">Student Enrollment Form</h3>
+                      <p className="text-slate-500 text-[11px]">
+                        Automatic Usthad assignment based on your selected Class & Division.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-600 mb-1">Madrasa Name (Auto)</label>
+                        <input
+                          type="text"
+                          readOnly
+                          disabled
+                          value={currentMadrasa?.name || madrasaCode}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-medium cursor-not-allowed select-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-600 mb-1">Madrasa Code (Auto)</label>
+                        <input
+                          type="text"
+                          readOnly
+                          disabled
+                          value={madrasaCode}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-emerald-800 font-mono font-bold cursor-not-allowed select-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Student Full Name *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Ahmad Bilal"
+                          value={studentName}
+                          onChange={(e) => setStudentName(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Parent / Guardian Name *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Bilal Haji"
+                          value={parentName}
+                          onChange={(e) => setParentName(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Phone / WhatsApp *</label>
+                        <input
+                          type="tel"
+                          required
+                          placeholder="+91 98470 12345"
+                          value={studentPhone}
+                          onChange={(e) => setStudentPhone(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                        />
+                      </div>
+
+                      {/* Gender: Boy / Girl */}
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Gender *</label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setGender('Boy')}
+                            className={`py-2 px-3 rounded-xl border text-xs font-bold transition ${
+                              gender === 'Boy'
+                                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            Boy
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setGender('Girl')}
+                            className={`py-2 px-3 rounded-xl border text-xs font-bold transition ${
+                              gender === 'Girl'
+                                ? 'bg-pink-600 text-white border-pink-600 shadow-sm'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            Girl
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Class *</label>
+                        <select
+                          value={selectedClass}
+                          onChange={(e) => setSelectedClass(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium outline-none"
+                        >
+                          {['Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'].map(c => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Division *</label>
+                        <select
+                          value={selectedDivision}
+                          onChange={(e) => setSelectedDivision(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium outline-none"
+                        >
+                          <option value="A">Division A</option>
+                          <option value="B">Division B</option>
+                          <option value="C">Division C</option>
+                          <option value="D">Division D</option>
+                          <option value="None">No Division</option>
+                        </select>
+                      </div>
+
+                      {/* Class Roll Number (numeric, e.g. 1, 2, 3...) */}
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Class Roll Number *</label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="200"
+                          required
+                          placeholder="e.g. 1, 2, 3..."
+                          value={rollNumber}
+                          onChange={(e) => setRollNumber(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold text-slate-900 focus:ring-2 focus:ring-[#10B981] outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Auto Teacher Match Note */}
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100 flex items-start gap-2.5">
+                      <Sparkles className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <p className="text-[11px] text-emerald-800 leading-snug">
+                        <strong>Auto-matching active:</strong> You do not need to manually select an Usthad. The system will match {selectedClass} {selectedDivision !== 'None' ? `Div ${selectedDivision}` : ''} to the assigned teacher and deliver an approval request directly to their portal.
+                      </p>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full py-3 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 mt-4"
                     >
-                      {['Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'].map(c => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Division *</label>
-                    <select
-                      value={selectedDivision}
-                      onChange={(e) => setSelectedDivision(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium outline-none"
-                    >
-                      <option value="A">Division A</option>
-                      <option value="B">Division B</option>
-                      <option value="C">Division C</option>
-                      <option value="D">Division D</option>
-                      <option value="None">No Division</option>
-                    </select>
-                  </div>
-
-                  {/* Class Roll Number (numeric, e.g. 1, 2, 3...) */}
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Class Roll Number *</label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="200"
-                      required
-                      placeholder="e.g. 1, 2, 3..."
-                      value={rollNumber}
-                      onChange={(e) => setRollNumber(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold text-slate-900 focus:ring-2 focus:ring-[#10B981] outline-none"
-                    />
-                  </div>
-                </div>
-
-                {/* Auto Teacher Match Note */}
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100 flex items-start gap-2.5">
-                  <Sparkles className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <p className="text-[11px] text-emerald-800 leading-snug">
-                    <strong>Auto-matching active:</strong> You do not need to manually select an Usthad. The system will match {selectedClass} {selectedDivision !== 'None' ? `Div ${selectedDivision}` : ''} to the assigned teacher and deliver an approval request directly to their portal.
-                  </p>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 mt-4"
-                >
-                  <span>Submit Student Registration</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </form>
+                      <span>Submit Student Registration</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </form>
+                )}
+              </>
             )}
           </div>
         )}

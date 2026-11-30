@@ -524,6 +524,17 @@ export function DataProvider({ children }) {
     }
   };
 
+  const removeTeacher = async (teacherId, teacherName) => {
+    try {
+      await deleteDoc(doc(db, 'teachers', teacherId));
+      showToast(`Usthad ${teacherName || ''} removed from Madrasa.`);
+      return { success: true };
+    } catch (err) {
+      showToast(`Failed to remove Usthad: ${err.message}`, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
   // 3. Students
   const registerStudent = async (data) => {
     try {
@@ -580,6 +591,17 @@ export function DataProvider({ children }) {
       return { success: true };
     } catch (err) {
       showToast(err.message, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  const removeStudent = async (studentId, studentName) => {
+    try {
+      await deleteDoc(doc(db, 'students', studentId));
+      showToast(`Student ${studentName || ''} removed from class.`);
+      return { success: true };
+    } catch (err) {
+      showToast(`Failed to remove student: ${err.message}`, 'error');
       return { success: false, error: err.message };
     }
   };
@@ -726,9 +748,11 @@ export function DataProvider({ children }) {
         registerUsthad,
         approveUsthad,
         rejectUsthad,
+        removeTeacher,
         registerStudent,
         approveStudent,
         rejectStudent,
+        removeStudent,
         markAttendance,
         recordIbadah,
         addHomework,

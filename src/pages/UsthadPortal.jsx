@@ -5,7 +5,7 @@ import {
   UserCheck, Users, GraduationCap, CheckCircle2, XCircle, Clock,
   Calendar, BookOpen, Award, Check, Phone, Plus, Bell, Eye,
   ArrowLeft, ArrowRight, Shield, Sparkles, ChevronRight, CheckSquare,
-  Home, LogIn, Menu as MenuIcon, ListFilter, AlertCircle
+  Home, LogIn, Menu as MenuIcon, ListFilter, AlertCircle, Trash2
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -19,6 +19,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     leaveRequests,
     approveStudent,
     rejectStudent,
+    removeStudent,
     markAttendance,
     addHomework,
     updateLeaveStatus,
@@ -419,17 +420,30 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                         </div>
                       </div>
 
-                      <button
-                        onClick={() => onNavigate({
-                          view: 'student',
-                          madrasaCode: madrasaCode,
-                          studentId: st.id
-                        })}
-                        className="p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold"
-                        title="Open Student Page"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={() => onNavigate({
+                            view: 'student',
+                            madrasaCode: madrasaCode,
+                            studentId: st.id
+                          })}
+                          className="p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold"
+                          title="Open Student Page"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`Are you sure you want to remove student ${st.name} (Roll #${st.roll_number}) from ${activeClass.class_name}? This can be used if the student left or took TC.`)) {
+                              removeStudent(st.id, st.name);
+                            }
+                          }}
+                          className="p-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition"
+                          title="Remove Student (Left / TC)"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -469,17 +483,30 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                         </div>
                       </div>
 
-                      <button
-                        onClick={() => onNavigate({
-                          view: 'student',
-                          madrasaCode: madrasaCode,
-                          studentId: st.id
-                        })}
-                        className="p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold"
-                        title="Open Student Page"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={() => onNavigate({
+                            view: 'student',
+                            madrasaCode: madrasaCode,
+                            studentId: st.id
+                          })}
+                          className="p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold"
+                          title="Open Student Page"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`Are you sure you want to remove student ${st.name} (Roll #${st.roll_number}) from ${activeClass.class_name}? This can be used if the student left or took TC.`)) {
+                              removeStudent(st.id, st.name);
+                            }
+                          }}
+                          className="p-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition"
+                          title="Remove Student (Left / TC)"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

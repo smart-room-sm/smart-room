@@ -5,7 +5,7 @@ import {
   School, Users, GraduationCap, CheckCircle2, XCircle, Share2, Copy,
   ExternalLink, UserCheck, Clock, BookOpen, Award, Bell, Settings,
   Calendar, DollarSign, BarChart3, ChevronRight, ArrowLeft, Filter,
-  Phone, UserPlus, Check, Eye, LogOut
+  Phone, UserPlus, Check, Eye, LogOut, Trash2
 } from 'lucide-react';
 
 export default function MadrasaAdminDashboard({ madrasa, onNavigate, onLogout }) {
@@ -16,6 +16,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate, onLogout })
     ibadahRecords,
     approveUsthad,
     rejectUsthad,
+    removeTeacher,
     approveStudent,
     rejectStudent,
     showToast
@@ -307,21 +308,36 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate, onLogout })
                       </div>
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-emerald-200/60 flex items-center justify-between">
-                      <span className="text-[11px] text-slate-500">{teacher.phone}</span>
-                      {/* Sadar Usthad Access to Any Usthad's Page */}
-                      <button
-                        onClick={() => onNavigate({
-                          view: 'teacher',
-                          madrasaCode: madrasa.code,
-                          teacherId: teacher.id,
-                          isSadarViewing: true
-                        })}
-                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#064E3B] hover:bg-[#042F24] text-white text-xs font-bold transition shadow-sm"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Open Usthad Page</span>
-                      </button>
+                    <div className="mt-4 pt-3 border-t border-emerald-200/60 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-500 truncate">{teacher.phone}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {/* Sadar Usthad Access to Any Usthad's Page */}
+                        <button
+                          onClick={() => onNavigate({
+                            view: 'teacher',
+                            madrasaCode: madrasa.code,
+                            teacherId: teacher.id,
+                            isSadarViewing: true
+                          })}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#064E3B] hover:bg-[#042F24] text-white text-xs font-bold transition shadow-xs"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Open Page</span>
+                        </button>
+                        {/* Remove Usthad button */}
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`Are you sure you want to remove Usthad ${teacher.name} from ${madrasa.name}?`)) {
+                              removeTeacher(teacher.id, teacher.name);
+                            }
+                          }}
+                          title="Remove Usthad from Madrasa"
+                          className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition border border-red-200"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -451,20 +467,35 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate, onLogout })
                     </div>
                   </div>
 
-                  <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between">
+                  <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                     <span className="text-[10px] text-slate-400 font-mono">ID: {teacher.id}</span>
-                    <button
-                      onClick={() => onNavigate({
-                        view: 'teacher',
-                        madrasaCode: madrasa.code,
-                        teacherId: teacher.id,
-                        isSadarViewing: true
-                      })}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white text-xs font-bold transition shadow-sm"
-                    >
-                      <Eye className="w-3.5 h-3.5 text-emerald-300" />
-                      <span>Open Usthad Page</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => onNavigate({
+                          view: 'teacher',
+                          madrasaCode: madrasa.code,
+                          teacherId: teacher.id,
+                          isSadarViewing: true
+                        })}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white text-xs font-bold transition shadow-sm"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-emerald-300" />
+                        <span>Open Usthad Page</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          if (window.confirm(`Are you sure you want to remove Usthad ${teacher.name} from this Madrasa? This will delete their faculty record.`)) {
+                            removeTeacher(teacher.id, teacher.name);
+                          }
+                        }}
+                        title="Remove Usthad"
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition border border-red-200"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
