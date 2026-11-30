@@ -57,6 +57,22 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
     { class_name: 'Class 5', division: 'A' }
   ]);
 
+  // Usthad Available Class Options (Class 1 to 10, plus +1 and +2)
+  const USTHAD_CLASS_OPTIONS = [
+    'Class 1',
+    'Class 2',
+    'Class 3',
+    'Class 4',
+    'Class 5',
+    'Class 6',
+    'Class 7',
+    'Class 8',
+    'Class 9',
+    'Class 10',
+    '+1',
+    '+2'
+  ];
+
   // Filter teachers belonging to this madrasa (excluding removed)
   const madrasaTeachers = teachers.filter(t => 
     (t.madrasa_code || '').trim().toUpperCase() === (madrasaCode || '').trim().toUpperCase() &&
@@ -70,8 +86,9 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
       if (!c || !c.class_name) return;
       const rawClass = c.class_name.trim();
       const rawDiv = (c.division || 'None').trim();
-      const classNum = rawClass.replace(/^Class\s*/i, '').trim();
-      const normalizedClass = classNum ? `Class ${classNum}` : rawClass;
+      const isPlus = rawClass === '+1' || rawClass === '+2' || rawClass === 'Class +1' || rawClass === 'Class +2';
+      const classNum = isPlus ? rawClass.replace(/^Class\s*/i, '').trim() : rawClass.replace(/^Class\s*/i, '').trim();
+      const normalizedClass = isPlus ? classNum : (classNum ? `Class ${classNum}` : rawClass);
       const normalizedDiv = (!rawDiv || rawDiv.toLowerCase() === 'none') ? 'None' : rawDiv.toUpperCase();
 
       usthadClassAssignments.push({
@@ -87,14 +104,18 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
     });
   });
 
+  // Sort helper: Class 1 to 10 (1-10), then +1 (11), then +2 (12)
+  const parseClassSortOrder = (cls) => {
+    const trimmed = (cls || '').toString().trim();
+    if (trimmed === '+1' || trimmed === 'Class +1') return 11;
+    if (trimmed === '+2' || trimmed === 'Class +2') return 12;
+    return parseInt(trimmed.replace(/\D/g, '')) || 0;
+  };
+
   // Unique classes assigned to Usthads in this madrasa ONLY
   const availableClasses = Array.from(
     new Set(usthadClassAssignments.map(a => a.class_name))
-  ).sort((a, b) => {
-    const numA = parseInt(a.replace(/\D/g, '')) || 0;
-    const numB = parseInt(b.replace(/\D/g, '')) || 0;
-    return numA - numB;
-  });
+  ).sort((a, b) => parseClassSortOrder(a) - parseClassSortOrder(b));
 
   // Student Registration Form State
   const [studentName, setStudentName] = useState('');
@@ -109,7 +130,11 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
   const availableDivisions = Array.from(
     new Set(
       usthadClassAssignments
-        .filter(a => a.class_name.toLowerCase() === (selectedClass || '').toLowerCase())
+        .filter(a => {
+          const aClass = (a.class_name || '').trim().toLowerCase();
+          const selClass = (selectedClass || '').trim().toLowerCase();
+          return aClass === selClass || (a.raw_class && a.raw_class.trim().toLowerCase() === selClass);
+        })
         .map(a => a.division)
     )
   ).sort((a, b) => {
@@ -140,10 +165,13 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
   }, [selectedClass, availableDivisions.join(',')]);
 
   // Resolve assigned Usthad(s) for the selected Class and Division
-  const matchingAssignments = usthadClassAssignments.filter(a =>
-    a.class_name.toLowerCase() === (selectedClass || '').toLowerCase() &&
-    (a.division || 'None').toLowerCase() === (selectedDivision || 'None').toLowerCase()
-  );
+  const matchingAssignments = usthadClassAssignments.filter(a => {
+    const aClass = (a.class_name || '').trim().toLowerCase();
+    const selClass = (selectedClass || '').trim().toLowerCase();
+    const matchClass = aClass === selClass || (a.raw_class && a.raw_class.trim().toLowerCase() === selClass);
+    const matchDiv = (a.division || 'None').toLowerCase() === (selectedDivision || 'None').toLowerCase();
+    return matchClass && matchDiv;
+  });
   const assignedUsthadNames = Array.from(new Set(matchingAssignments.map(m => m.teacherName)));
   const assignedUsthadId = matchingAssignments[0]?.teacherId || null;
 
@@ -692,7 +720,7 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                                 onChange={(e) => handleUpdateClass(index, 'class_name', e.target.value)}
                                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-medium outline-none"
                               >
-                                {['Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'].map(c => (
+                                {USTHAD_CLASS_OPTIONS.map(c => (
                                   <option key={c} value={c}>{c}</option>
                                 ))}
                               </select>

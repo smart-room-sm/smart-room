@@ -59,7 +59,10 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   // Filter students belonging to this class & division, excluding removed
   const classStudents = students.filter(s => {
     const matchMadrasa = s.madrasa_code === madrasaCode;
-    const matchClass = (s.class_name || '').toLowerCase() === (activeClass?.class_name || '').toLowerCase();
+    const sRaw = (s.class_name || '').trim().toLowerCase();
+    const tRaw = (activeClass?.class_name || '').trim().toLowerCase();
+    const matchClass = sRaw === tRaw ||
+                       sRaw.replace(/^class\s*/i, '') === tRaw.replace(/^class\s*/i, '');
     const sDiv = (s.division || 'None').toLowerCase();
     const tDiv = (activeClass?.division || 'None').toLowerCase();
     const notRemoved = s.status !== 'Removed';

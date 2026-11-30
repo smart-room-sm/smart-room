@@ -69,8 +69,9 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
       if (!c || !c.class_name) return;
       const rawClass = c.class_name.trim();
       const rawDiv = (c.division || 'None').trim();
-      const classNum = rawClass.replace(/^Class\s*/i, '').trim();
-      const normalizedClass = classNum ? `Class ${classNum}` : rawClass;
+      const isPlus = rawClass === '+1' || rawClass === '+2' || rawClass === 'Class +1' || rawClass === 'Class +2';
+      const classNum = isPlus ? rawClass.replace(/^Class\s*/i, '').trim() : rawClass.replace(/^Class\s*/i, '').trim();
+      const normalizedClass = isPlus ? classNum : (classNum ? `Class ${classNum}` : rawClass);
       const normalizedDiv = (!rawDiv || rawDiv.toLowerCase() === 'none') ? 'None' : rawDiv.toUpperCase();
       const key = `${normalizedClass.toLowerCase()}___${normalizedDiv.toLowerCase()}`;
 
@@ -101,8 +102,9 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
     if (!st || !st.class_name) return;
     const rawClass = st.class_name.trim();
     const rawDiv = (st.division || 'None').trim();
-    const classNum = rawClass.replace(/^Class\s*/i, '').trim();
-    const normalizedClass = classNum ? `Class ${classNum}` : rawClass;
+    const isPlus = rawClass === '+1' || rawClass === '+2' || rawClass === 'Class +1' || rawClass === 'Class +2';
+    const classNum = isPlus ? rawClass.replace(/^Class\s*/i, '').trim() : rawClass.replace(/^Class\s*/i, '').trim();
+    const normalizedClass = isPlus ? classNum : (classNum ? `Class ${classNum}` : rawClass);
     const normalizedDiv = (!rawDiv || rawDiv.toLowerCase() === 'none') ? 'None' : rawDiv.toUpperCase();
     const key = `${normalizedClass.toLowerCase()}___${normalizedDiv.toLowerCase()}`;
 
@@ -122,10 +124,17 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
     }
   });
 
-  // Sort assigned classes strictly by class number ascending, then division ascending
+  // Sort assigned classes strictly: Class 1-10 (1-10), then +1 (11), then +2 (12), then division ascending
+  const parseClassSortOrder = (item) => {
+    const raw = (item.class_number || item.class_name || '').toString().trim();
+    if (raw === '+1' || raw === 'Class +1') return 11;
+    if (raw === '+2' || raw === 'Class +2') return 12;
+    return parseInt(raw.replace(/\D/g, '')) || 0;
+  };
+
   const assignedClassesList = Array.from(assignedClassMap.values()).sort((a, b) => {
-    const numA = parseInt(a.class_number) || 0;
-    const numB = parseInt(b.class_number) || 0;
+    const numA = parseClassSortOrder(a);
+    const numB = parseClassSortOrder(b);
     if (numA !== numB) return numA - numB;
     const divA = a.division === 'None' ? '' : a.division;
     const divB = b.division === 'None' ? '' : b.division;
@@ -138,9 +147,11 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
   // Filter students for the selected class/division
   const selectedClassStudents = selectedClassItem
     ? approvedStudents.filter(s => {
-        const sClassNum = (s.class_name || '').replace(/^Class\s*/i, '').trim();
+        const sRaw = (s.class_name || '').trim();
+        const isSPlus = sRaw === '+1' || sRaw === '+2' || sRaw === 'Class +1' || sRaw === 'Class +2';
+        const sClassNum = isSPlus ? sRaw.replace(/^Class\s*/i, '').trim() : sRaw.replace(/^Class\s*/i, '').trim();
         const matchClass = sClassNum.toLowerCase() === selectedClassItem.class_number.toLowerCase() ||
-                           (s.class_name || '').trim().toLowerCase() === selectedClassItem.class_name.toLowerCase();
+                           sRaw.toLowerCase() === selectedClassItem.class_name.toLowerCase();
         const sDiv = (s.division || 'None').trim().toUpperCase();
         const targetDiv = selectedClassItem.division.toUpperCase();
         return matchClass && (sDiv === targetDiv || (targetDiv === 'NONE' && (sDiv === '' || sDiv === 'NONE')));
