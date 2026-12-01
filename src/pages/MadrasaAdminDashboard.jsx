@@ -525,8 +525,8 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
       <div className="sticky top-14 sm:top-16 z-30 bg-[#F8FAF9]/95 backdrop-blur-md border-b border-[#E2ECE6]/80 shadow-2xs py-2 sm:py-2.5">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-2">
           {/* Compact Madrasa Header with Universal Link & Switch Account on Right */}
-          <div className="bg-white rounded-2xl p-2.5 sm:p-3.5 shadow-2xs border border-[#E2ECE6]">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4">
+          <div className="bg-white rounded-2xl p-2.5 sm:px-4 sm:py-2.5 shadow-2xs border border-[#E2ECE6]">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-4">
               {/* Left Side (Expanded Width): Code + District Badges, Wide Madrasa Name, Close Usthad & Phone */}
               <div className="min-w-0 flex-1">
                 {/* Compact Badges + Pending Approval Badge */}
@@ -565,10 +565,10 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                 </div>
 
                 {/* Wide Madrasa Name + Close Usthad Name & Phone */}
-                <h1 className="mt-1 text-base sm:text-lg font-black text-slate-900 tracking-tight leading-tight">
+                <h1 className="mt-1 text-base lg:text-lg font-black text-slate-900 tracking-tight leading-tight">
                   {madrasa.name}
                 </h1>
-                <p className="mt-0.5 text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0 leading-snug">
+                <p className="mt-0.5 text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0 leading-tight">
                   <span>Sadar Usthad: <strong className="text-slate-800">{madrasa.sadar_name}</strong></span>
                   <span className="text-slate-300">•</span>
                   <span>Contact Phone: <strong className="text-slate-700">{madrasa.phone}</strong></span>
@@ -576,7 +576,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
               </div>
 
               {/* Right Side: Switch Account on Top + Two-Row Parents & Teachers Login & Action Buttons Below */}
-              <div className="flex flex-col items-stretch md:items-end gap-1.5 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
+              <div className="flex flex-col items-stretch md:items-end gap-1 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
                 {/* Top Right (Desktop/Tablet): Switch Account */}
                 <button
                   type="button"
