@@ -405,7 +405,7 @@ export function DataProvider({ children }) {
     try {
       // records is array of { student_id, madrasa_code, class_name, division, date, status, is_late, arrival_time, note }
       for (const rec of records) {
-        const existing = attendance.find(a =>
+        const existingMatches = attendance.filter(a =>
           a.student_id === rec.student_id &&
           a.date === rec.date
         );
@@ -418,8 +418,10 @@ export function DataProvider({ children }) {
           updated_at: new Date().toISOString()
         };
 
-        if (existing) {
-          await updateDoc(doc(db, 'attendance', existing.id), payload);
+        if (existingMatches.length > 0) {
+          for (const existing of existingMatches) {
+            await updateDoc(doc(db, 'attendance', existing.id), payload);
+          }
         } else {
           await addDoc(collection(db, 'attendance'), {
             ...rec,

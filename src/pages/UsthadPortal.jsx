@@ -21,7 +21,7 @@ import {
 import {
   UserCheck, Users, CheckCircle2, XCircle, Clock,
   Calendar, BookOpen, Award, Check, Plus, Eye,
-  ArrowLeft, Home, LogIn, LogOut, AlertCircle, Trash2,
+  ArrowLeft, Home, LogOut, AlertCircle, Trash2,
   DollarSign, Receipt, FileText, Trophy, Sparkles,
   ChevronRight, Printer, Download, Save, X, Send
 } from 'lucide-react';
@@ -166,11 +166,21 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   const [attDraft, setAttDraft] = useState({}); // { [studentId]: { status, is_late, arrival_time, note } }
   const [savingAtt, setSavingAtt] = useState(false);
 
-  const classAttendanceForDate = attendance.filter(a =>
-    a.madrasa_code === madrasaCode &&
-    a.date === attDate &&
-    isSameClassAndDivision(a.class_name, a.division, activeClass?.class_name, activeClass?.division)
-  );
+  const activeStudentIds = new Set(sortedStudents.map(s => s.id));
+
+  // Deduplicate attendance per active class student for the selected date (keeping latest record)
+  const classAttendanceByStudent = new Map();
+  attendance
+    .filter(a =>
+      a.madrasa_code === madrasaCode &&
+      a.date === attDate &&
+      activeStudentIds.has(a.student_id)
+    )
+    .sort((a, b) => (a.updated_at || a.created_at || '').localeCompare(b.updated_at || b.created_at || ''))
+    .forEach(rec => {
+      classAttendanceByStudent.set(rec.student_id, rec);
+    });
+  const classAttendanceForDate = Array.from(classAttendanceByStudent.values());
 
   // Sync draft when date or class or attendance collection updates
   useEffect(() => {
@@ -189,9 +199,25 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     setAttDraft(next);
   }, [attDate, selectedClassIndex, attendance.length, sortedStudents.length]);
 
-  const presentCount = classAttendanceForDate.filter(a => a.status === 'Present' || a.status === 'Late').length;
-  const attendanceRate = classAttendanceForDate.length > 0 && sortedStudents.length > 0
-    ? Math.round((presentCount / sortedStudents.length) * 100)
+  // Deduplicated today's attendance stats strictly for active class students (never > 100%)
+  const todayAttendanceByStudent = new Map();
+  attendance
+    .filter(a =>
+      a.madrasa_code === madrasaCode &&
+      a.date === todayStr &&
+      activeStudentIds.has(a.student_id)
+    )
+    .sort((a, b) => (a.updated_at || a.created_at || '').localeCompare(b.updated_at || b.created_at || ''))
+    .forEach(rec => {
+      todayAttendanceByStudent.set(rec.student_id, rec);
+    });
+  const dedupedTodayAttendance = Array.from(todayAttendanceByStudent.values());
+  const presentCount = Math.min(
+    sortedStudents.length,
+    dedupedTodayAttendance.filter(a => a.status === 'Present' || a.status === 'Late').length
+  );
+  const attendanceRate = sortedStudents.length > 0
+    ? Math.min(100, Math.round((presentCount / sortedStudents.length) * 100))
     : 0;
 
   const setStudentAttDraft = (studentId, updates) => {
@@ -704,16 +730,16 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
           </div>
         )}
 
-        <div className="bg-gradient-to-r from-[#071326] via-[#042F24] to-[#064E3B] text-white px-4 sm:px-6 lg:px-8 py-2.5 sm:py-3 border-b border-emerald-900/60">
-          <div className="max-w-7xl mx-auto flex flex-col gap-2.5">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="bg-gradient-to-r from-[#071326] via-[#042F24] to-[#064E3B] text-white px-4 sm:px-6 lg:px-8 py-2.5 border-b border-emerald-900/60">
+          <div className="max-w-7xl mx-auto flex flex-col gap-2">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
               {/* Left: Usthad Avatar (with face cropper) & Identity */}
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-3 min-w-0 shrink-0">
                 <Avatar
                   src={currentUsthad.photo_url}
                   name={currentUsthad.name}
-                  sizeClass="w-11 h-11 sm:w-12 sm:h-12"
-                  textClass="text-base sm:text-lg"
+                  sizeClass="w-10 h-10 sm:w-11 sm:h-11"
+                  textClass="text-sm sm:text-base"
                   onEditClick={() => photoInputRef.current?.click()}
                   editLabel="Upload & Crop Usthad Photo"
                 />
@@ -722,7 +748,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                     <span className="px-2 py-0.2 rounded-full bg-emerald-500/20 text-[#22C55E] text-[10px] font-bold uppercase tracking-wider border border-emerald-500/30">
                       Class Usthad
                     </span>
-                    <span className="text-[11px] text-slate-300 font-mono">
+                    <span className="text-[11px] text-slate-300 font-mono truncate max-w-[200px] sm:max-w-xs">
                       {madrasa?.name || madrasaCode}
                     </span>
                   </div>
@@ -735,8 +761,8 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                 </div>
               </div>
 
-              {/* Right: Assigned Teaching Classes + Check-In/Out + Switch Account */}
-              <div className="flex items-center gap-2 flex-wrap lg:justify-end">
+              {/* Right: Assigned Class Selector Pills + Switch Account cleanly aligned in upper header */}
+              <div className="flex items-center justify-between md:justify-end gap-2 flex-wrap min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {assignedClasses.map((cls, idx) => {
                     const isSelected = selectedClassIndex === idx;
@@ -745,13 +771,13 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                       <button
                         key={idx}
                         onClick={() => setSelectedClassIndex(idx)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-black transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                        className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
                           isSelected
                             ? 'bg-[#22C55E] text-[#071326] shadow-md shadow-emerald-950/40 ring-2 ring-[#22C55E]/50'
                             : 'bg-white/10 text-white hover:bg-white/20 border border-white/15'
                         }`}
                       >
-                        <BookOpen className="w-3.5 h-3.5" />
+                        <BookOpen className="w-3.5 h-3.5 shrink-0" />
                         <span>{classLabel}</span>
                       </button>
                     );
@@ -759,25 +785,9 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                 </div>
 
                 <button
-                  onClick={handleToggleCheckInOut}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition shadow-sm shrink-0 cursor-pointer ${
-                    isCheckedInNow
-                      ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
-                      : 'bg-[#22C55E] hover:bg-[#16A34A] text-[#071326]'
-                  }`}
-                >
-                  {isCheckedInNow ? <LogOut className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
-                  <span>
-                    {isCheckedInNow
-                      ? `Checked In (${todayCheckInDoc?.last_check_in}) • Check Out`
-                      : todayCheckInDoc ? 'Check In Again' : 'Check In'}
-                  </span>
-                </button>
-
-                <button
                   onClick={handleSwitchAccount}
                   title="Switch Account"
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition shadow-sm shrink-0 cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition shadow-sm shrink-0 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5 text-red-300" />
                   <span>Switch Account</span>
