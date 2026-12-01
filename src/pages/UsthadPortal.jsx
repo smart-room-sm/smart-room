@@ -23,7 +23,7 @@ import {
   Calendar, BookOpen, Award, Check, Plus, Eye,
   ArrowLeft, Home, LogOut, AlertCircle, Trash2,
   DollarSign, Receipt, FileText, Trophy, Sparkles,
-  ChevronRight, Printer, Download, Save, X, Send
+  ChevronRight, ChevronDown, Printer, Download, Save, X, Send
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -761,33 +761,38 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                 </div>
               </div>
 
-              {/* Right: Assigned Class Selector Pills + Switch Account cleanly aligned in upper header */}
-              <div className="flex items-center justify-between md:justify-end gap-2 flex-wrap min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {assignedClasses.map((cls, idx) => {
-                    const isSelected = selectedClassIndex === idx;
-                    const classLabel = formatClassDivisionLabel(cls.class_name, cls.division);
-                    return (
-                      <button
-                        key={idx}
-                        onClick={() => setSelectedClassIndex(idx)}
-                        className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
-                          isSelected
-                            ? 'bg-[#22C55E] text-[#071326] shadow-md shadow-emerald-950/40 ring-2 ring-[#22C55E]/50'
-                            : 'bg-white/10 text-white hover:bg-white/20 border border-white/15'
-                        }`}
-                      >
-                        <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                        <span>{classLabel}</span>
-                      </button>
-                    );
-                  })}
+              {/* Right: Compact Assigned Class Dropdown (▾) + Switch Account cleanly aligned in upper header */}
+              <div className="flex items-center justify-between md:justify-end gap-2 shrink-0">
+                <div className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#071326] shadow-md shadow-emerald-950/30 ring-1 ring-[#22C55E]/60 transition cursor-pointer">
+                  <BookOpen className="w-3.5 h-3.5 shrink-0 pointer-events-none text-[#071326]" />
+                  <span className="text-[11px] sm:text-xs font-black text-[#071326] whitespace-nowrap pointer-events-none">
+                    {formatClassDivisionLabel(activeClass.class_name, activeClass.division)}
+                  </span>
+                  <ChevronDown className="w-4 h-4 shrink-0 pointer-events-none text-[#071326]" />
+                  <select
+                    aria-label="Select Assigned Class"
+                    value={selectedClassIndex}
+                    onChange={(e) => setSelectedClassIndex(Number(e.target.value))}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  >
+                    {assignedClasses.length === 0 ? (
+                      <option value={0} className="bg-white text-slate-900 font-bold">
+                        {formatClassDivisionLabel(activeClass.class_name, activeClass.division)}
+                      </option>
+                    ) : (
+                      assignedClasses.map((cls, idx) => (
+                        <option key={idx} value={idx} className="bg-white text-slate-900 font-bold">
+                          {formatClassDivisionLabel(cls.class_name, cls.division)}
+                        </option>
+                      ))
+                    )}
+                  </select>
                 </div>
 
                 <button
                   onClick={handleSwitchAccount}
                   title="Switch Account"
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition shadow-sm shrink-0 cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition shadow-sm shrink-0 cursor-pointer whitespace-nowrap"
                 >
                   <LogOut className="w-3.5 h-3.5 text-red-300" />
                   <span>Switch Account</span>
