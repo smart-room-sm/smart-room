@@ -4,7 +4,7 @@ import {
   GraduationCap, Calendar, Award, BookOpen, CheckCircle2,
   Clock, Flame, Check, Plus, AlertCircle, ChevronRight,
   Home, User, Menu as MenuIcon, Send, DollarSign, FileText,
-  Bell, Shield, Heart, Sparkles, X
+  Bell, Shield, Heart, Sparkles, X, LogOut
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -175,6 +175,37 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
     setLeaveReason('');
   };
 
+  const handleSwitchAccount = () => {
+    try {
+      const currMad = (madrasaCode || '').trim().toUpperCase();
+      if (student) {
+        const profilesKey = `smart_room_sessions_${currMad}`;
+        const existingRaw = localStorage.getItem(profilesKey);
+        const existing = existingRaw ? JSON.parse(existingRaw) : [];
+        const list = Array.isArray(existing) ? existing : [];
+        const entry = {
+          role: 'student',
+          madrasaCode: currMad,
+          recordId: student.id,
+          name: student.name,
+          phone: student.phone,
+          updatedAt: new Date().toISOString()
+        };
+        const filtered = list.filter(p => !(p && p.role === 'student' && p.recordId === student.id));
+        localStorage.setItem(profilesKey, JSON.stringify([entry, ...filtered]));
+      }
+      localStorage.removeItem(`smart_room_session_${currMad}`);
+      localStorage.removeItem('smart_room_user_session');
+    } catch (e) {
+      console.error(e);
+    }
+    if (onNavigate) {
+      onNavigate({ view: 'join', madrasaCode, isJoin: true });
+    } else {
+      window.location.search = `?madrasa=${madrasaCode}&join=true`;
+    }
+  };
+
   if (!student) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
@@ -182,14 +213,16 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
           <AlertCircle className="w-10 h-10 text-amber-500 mx-auto mb-2" />
           <h3 className="font-bold text-slate-800">Student Profile Not Found</h3>
           <p className="text-xs text-slate-500 mt-1">
-            This student link may be invalid or awaiting Usthad approval.
+            This student record may have been removed or the link is invalid.
           </p>
-          <button
-            onClick={() => window.location.reload()}
-            className="mt-4 px-4 py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold"
-          >
-            Retry
-          </button>
+          <div className="mt-4 flex gap-2 justify-center">
+            <button
+              onClick={handleSwitchAccount}
+              className="px-4 py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
+            >
+              Back to Join Page
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -235,10 +268,20 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
               </div>
             </div>
 
-            {/* Usthad & Institution Info */}
-            <div className="text-xs text-emerald-200/90 bg-white/10 p-3 rounded-2xl border border-white/10">
-              <div>Madrasa: <strong className="text-white">{madrasa?.name || madrasaCode}</strong></div>
-              <div>Class Usthad: <strong className="text-white">{teacher?.name || 'Assigned Usthad'}</strong></div>
+            {/* Usthad & Institution Info + Switch Account */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
+              <div className="text-xs text-emerald-200/90 bg-white/10 p-3 rounded-2xl border border-white/10">
+                <div>Madrasa: <strong className="text-white">{madrasa?.name || madrasaCode}</strong></div>
+                <div>Class Usthad: <strong className="text-white">{teacher?.name || 'Assigned Usthad'}</strong></div>
+              </div>
+              <button
+                onClick={handleSwitchAccount}
+                title="Switch Account / Sign Out"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition shadow-sm cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5 text-red-300" />
+                <span>Switch Account</span>
+              </button>
             </div>
           </div>
         </div>

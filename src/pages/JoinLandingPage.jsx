@@ -3,7 +3,7 @@ import { useData } from '../context/DataContext';
 import { BrandLogo } from '../components/BrandLogo';
 import {
   UserCheck, GraduationCap, School, Plus, Trash2, CheckCircle2,
-  Phone, ArrowRight, Sparkles, AlertCircle, Clock, Search, LogIn, RefreshCw
+  Phone, ArrowRight, ArrowLeft, Sparkles, AlertCircle, Clock, Search, LogIn, RefreshCw, LogOut, X
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -19,11 +19,23 @@ function normalizeName(n) {
   return n.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+function nameTokensMatch(name1, name2) {
+  const n1 = normalizeName(name1);
+  const n2 = normalizeName(name2);
+  if (!n1 || !n2) return false;
+  if (n1 === n2 || n1.includes(n2) || n2.includes(n1)) return true;
+  const words1 = n1.split(' ').filter(w => w.length > 2);
+  const words2 = n2.split(' ').filter(w => w.length > 2);
+  return words1.some(w1 => words2.some(w2 => w1.includes(w2) || w2.includes(w1)));
+}
+
 export default function JoinLandingPage({ madrasaCode, onNavigate }) {
   const {
     madrasas,
     teachers,
     students,
+    loading,
+    dataLoaded,
     registerUsthad,
     registerStudent,
     showToast
@@ -33,6 +45,142 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
   const currentMadrasa = madrasas.find(
     m => (m.code || '').trim().toUpperCase() === (madrasaCode || '').trim().toUpperCase()
   );
+
+  // Auto-navigating state while redirecting verified session
+  const [isAutoNavigating, setIsAutoNavigating] = useState(false);
+
+  // Storage keys scoped to current madrasa
+  const currMadrasaUpper = (madrasaCode || '').trim().toUpperCase();
+  const sessionKey = `smart_room_session_${currMadrasaUpper}`;
+  const profilesKey = `smart_room_sessions_${currMadrasaUpper}`;
+
+  const getStoredActiveSession = () => {
+    try {
+      const raw = localStorage.getItem(sessionKey) || localStorage.getItem('smart_room_user_session');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && (parsed.role === 'usthad' || parsed.role === 'student')) {
+        const sessMad = (parsed.madrasaCode || '').trim().toUpperCase();
+        if (!sessMad || sessMad === currMadrasaUpper) {
+          return parsed;
+        }
+      }
+    } catch (e) {
+      console.error('Failed reading active session from localStorage', e);
+    }
+    return null;
+  };
+
+  const readSavedProfilesFromStorage = () => {
+    try {
+      const rawList = localStorage.getItem(profilesKey);
+      let list = [];
+      if (rawList) {
+        const parsed = JSON.parse(rawList);
+        if (Array.isArray(parsed)) {
+          list = parsed.filter(item => item && (item.role === 'usthad' || item.role === 'student'));
+        }
+      }
+      // Migrate single stored active session if list is empty
+      if (list.length === 0) {
+        const active = getStoredActiveSession();
+        if (active) {
+          list = [active];
+          localStorage.setItem(profilesKey, JSON.stringify(list));
+        }
+      }
+      return list;
+    } catch (e) {
+      console.error('Failed reading saved profiles from localStorage', e);
+      return [];
+    }
+  };
+
+  const [savedProfiles, setSavedProfiles] = useState(() => readSavedProfilesFromStorage());
+
+  // Determine initial screenMode:
+  // - If saved profiles exist (e.g., after clicking "Switch Account"), show 'welcome_back'
+  // - On fresh devices with no saved sessions yet, show 'role_chooser' directly
+  const [screenMode, setScreenMode] = useState(() => {
+    const existing = readSavedProfilesFromStorage();
+    return existing.length > 0 ? 'welcome_back' : 'role_chooser';
+  });
+
+  // Compact role chooser toggle inside "Welcome back" when user clicks green "New session"
+  const [showNewSessionChooser, setShowNewSessionChooser] = useState(false);
+
+  const persistSession = (role, record, makeActive = true) => {
+    try {
+      const sessionData = {
+        role,
+        madrasaCode: currMadrasaUpper,
+        recordId: record.id,
+        name: record.name,
+        phone: record.phone,
+        updatedAt: new Date().toISOString()
+      };
+
+      const existing = readSavedProfilesFromStorage();
+      const filtered = existing.filter(item => {
+        if (item.role !== role) return true;
+        if (sessionData.recordId && item.recordId === sessionData.recordId) return false;
+        const itemPhone = normalizePhone(item.phone);
+        const recPhone = normalizePhone(sessionData.phone);
+        if (itemPhone && recPhone && itemPhone === recPhone && nameTokensMatch(item.name, sessionData.name)) {
+          return false;
+        }
+        return true;
+      });
+      const updatedList = [sessionData, ...filtered];
+      localStorage.setItem(profilesKey, JSON.stringify(updatedList));
+      setSavedProfiles(updatedList);
+
+      if (makeActive) {
+        localStorage.setItem(sessionKey, JSON.stringify(sessionData));
+        localStorage.setItem('smart_room_user_session', JSON.stringify(sessionData));
+      }
+    } catch (e) {
+      console.error('Failed saving session to localStorage', e);
+    }
+  };
+
+  const clearPersistedSession = () => {
+    try {
+      localStorage.removeItem(sessionKey);
+      localStorage.removeItem('smart_room_user_session');
+    } catch (e) {
+      console.error('Failed clearing active session from localStorage', e);
+    }
+  };
+
+  const removeSavedProfile = (profileToRemove) => {
+    try {
+      const current = readSavedProfilesFromStorage();
+      const updated = current.filter(item => {
+        if (item.role !== profileToRemove.role) return true;
+        if (profileToRemove.recordId && item.recordId === profileToRemove.recordId) return false;
+        return normalizePhone(item.phone) !== normalizePhone(profileToRemove.phone) ||
+               !nameTokensMatch(item.name, profileToRemove.name);
+      });
+      localStorage.setItem(profilesKey, JSON.stringify(updated));
+      setSavedProfiles(updated);
+
+      // Clear active session if it matches removed profile
+      const active = getStoredActiveSession();
+      if (active && active.role === profileToRemove.role &&
+          ((active.recordId && active.recordId === profileToRemove.recordId) ||
+           normalizePhone(active.phone) === normalizePhone(profileToRemove.phone))) {
+        clearPersistedSession();
+      }
+
+      if (updated.length === 0) {
+        setShowNewSessionChooser(false);
+        setScreenMode('role_chooser');
+      }
+    } catch (e) {
+      console.error('Failed removing saved profile', e);
+    }
+  };
 
   // Active role choice: 'usthad' or 'student'
   const [roleChoice, setRoleChoice] = useState('student');
@@ -48,6 +196,168 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
   const [alreadyName, setAlreadyName] = useState('');
   const [alreadyPhone, setAlreadyPhone] = useState('');
   const [lookupResult, setLookupResult] = useState(null); // { type: 'usthad'|'student', status: 'approved'|'pending'|'not_found', record: ... }
+
+  // Open a specific role window cleanly
+  const openRoleWindow = (role, mode = 'new') => {
+    setRoleChoice(role);
+    if (role === 'usthad') {
+      setUsthadMode(mode);
+    } else {
+      setStudentMode(mode);
+    }
+    setLookupResult(null);
+    setAlreadyName('');
+    setAlreadyPhone('');
+    setShowNewSessionChooser(false);
+    setScreenMode('role_window');
+  };
+
+  // Resolve a saved profile against live Firestore records
+  const resolveSavedProfileRecord = (profile) => {
+    if (!profile) return null;
+    const normPhone = normalizePhone(profile.phone);
+    if (profile.role === 'usthad') {
+      return teachers.find(t => {
+        const matchMadrasa = (t.madrasa_code || '').trim().toUpperCase() === currMadrasaUpper;
+        if (!matchMadrasa || t.status === 'Removed') return false;
+        if (profile.recordId && t.id === profile.recordId) return true;
+        const tPhone = normalizePhone(t.phone);
+        const phoneMatches = tPhone && normPhone && (tPhone === normPhone || tPhone.endsWith(normPhone) || normPhone.endsWith(tPhone));
+        return phoneMatches && nameTokensMatch(t.name, profile.name);
+      }) || null;
+    } else {
+      return students.find(s => {
+        const matchMadrasa = (s.madrasa_code || '').trim().toUpperCase() === currMadrasaUpper;
+        if (!matchMadrasa || s.status === 'Removed') return false;
+        if (profile.recordId && s.id === profile.recordId) return true;
+        const sPhone = normalizePhone(s.phone);
+        const phoneMatches = sPhone && normPhone && (sPhone === normPhone || sPhone.endsWith(normPhone) || normPhone.endsWith(sPhone));
+        return phoneMatches && nameTokensMatch(s.name, profile.name);
+      }) || null;
+    }
+  };
+
+  // Handle clicking a saved profile card on the "Welcome back" screen
+  const handleSelectSavedProfile = (profile) => {
+    const liveRecord = resolveSavedProfileRecord(profile);
+    const targetRecord = liveRecord || {
+      id: profile.recordId,
+      name: profile.name,
+      phone: profile.phone
+    };
+
+    if (!liveRecord && ((profile.role === 'usthad' && dataLoaded?.teachers) || (profile.role === 'student' && dataLoaded?.students))) {
+      showToast('This saved profile was removed or is no longer active.', 'error');
+      removeSavedProfile(profile);
+      return;
+    }
+
+    const isApproved = liveRecord && (liveRecord.approvalStatus === 'Approved' || liveRecord.status === 'Active');
+
+    persistSession(profile.role, targetRecord, true);
+
+    if (isApproved) {
+      setIsAutoNavigating(true);
+      onNavigate({
+        view: profile.role === 'usthad' ? 'teacher' : 'student',
+        madrasaCode: madrasaCode,
+        ...(profile.role === 'usthad' ? { teacherId: liveRecord.id } : { studentId: liveRecord.id })
+      });
+    } else {
+      // Pending approval -> open their role window showing pending card directly
+      setRoleChoice(profile.role);
+      if (profile.role === 'usthad') setUsthadMode('already');
+      else setStudentMode('already');
+      setAlreadyName(targetRecord.name || '');
+      setAlreadyPhone(targetRecord.phone || '');
+      setLookupResult({
+        type: profile.role,
+        status: 'pending',
+        record: liveRecord || targetRecord
+      });
+      setShowNewSessionChooser(false);
+      setScreenMode('role_window');
+    }
+  };
+
+  // Sync savedProfiles state when madrasaCode changes
+  useEffect(() => {
+    const list = readSavedProfilesFromStorage();
+    setSavedProfiles(list);
+    setScreenMode(list.length > 0 ? 'welcome_back' : 'role_chooser');
+  }, [currMadrasaUpper]);
+
+  // Prune any saved profiles that were removed in Firestore once collections load
+  useEffect(() => {
+    if (!dataLoaded?.teachers || !dataLoaded?.students) return;
+    const current = readSavedProfilesFromStorage();
+    if (current.length === 0) return;
+
+    const valid = current.filter(profile => resolveSavedProfileRecord(profile) !== null);
+    if (valid.length !== current.length) {
+      localStorage.setItem(profilesKey, JSON.stringify(valid));
+      setSavedProfiles(valid);
+      if (valid.length === 0 && screenMode === 'welcome_back') {
+        setScreenMode('role_chooser');
+      }
+    }
+  }, [dataLoaded, teachers, students, currMadrasaUpper]);
+
+  // Check active saved session for immediate auto-entry (skipping join/already-joined screens)
+  useEffect(() => {
+    const session = getStoredActiveSession();
+    if (!session) return;
+
+    if (session.role === 'usthad') {
+      if (dataLoaded && !dataLoaded.teachers) return;
+
+      const matchedTeacher = resolveSavedProfileRecord(session);
+      if (matchedTeacher) {
+        if (matchedTeacher.approvalStatus === 'Approved' || matchedTeacher.status === 'Active') {
+          setIsAutoNavigating(true);
+          onNavigate({
+            view: 'teacher',
+            madrasaCode: madrasaCode,
+            teacherId: matchedTeacher.id
+          });
+        } else {
+          // Pending: Show live pending approval view directly without asking to re-enter
+          setRoleChoice('usthad');
+          setUsthadMode('already');
+          setAlreadyName(matchedTeacher.name || session.name || '');
+          setAlreadyPhone(matchedTeacher.phone || session.phone || '');
+          setLookupResult({ type: 'usthad', status: 'pending', record: matchedTeacher });
+          setScreenMode('role_window');
+        }
+      } else {
+        clearPersistedSession();
+      }
+    } else if (session.role === 'student') {
+      if (dataLoaded && !dataLoaded.students) return;
+
+      const matchedStudent = resolveSavedProfileRecord(session);
+      if (matchedStudent) {
+        if (matchedStudent.approvalStatus === 'Approved' || matchedStudent.status === 'Active') {
+          setIsAutoNavigating(true);
+          onNavigate({
+            view: 'student',
+            madrasaCode: madrasaCode,
+            studentId: matchedStudent.id
+          });
+        } else {
+          // Pending: Show live pending approval view directly without asking to re-enter
+          setRoleChoice('student');
+          setStudentMode('already');
+          setAlreadyName(matchedStudent.name || session.name || '');
+          setAlreadyPhone(matchedStudent.phone || session.phone || '');
+          setLookupResult({ type: 'student', status: 'pending', record: matchedStudent });
+          setScreenMode('role_window');
+        }
+      } else {
+        clearPersistedSession();
+      }
+    }
+  }, [dataLoaded, teachers, students, madrasaCode]);
 
   // Usthad Registration Form State
   const [usthadName, setUsthadName] = useState('');
@@ -212,6 +522,11 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
 
     const res = await registerUsthad(payload);
     if (res.success) {
+      persistSession('usthad', {
+        id: res.id,
+        name: usthadName.trim(),
+        phone: usthadPhone.trim()
+      });
       confetti({ particleCount: 70, spread: 60 });
       setSubmittedSuccess({
         type: 'usthad',
@@ -249,6 +564,11 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
 
     const res = await registerStudent(payload);
     if (res.success) {
+      persistSession('student', {
+        id: res.id,
+        name: studentName.trim(),
+        phone: studentPhone.trim()
+      });
       confetti({ particleCount: 80, spread: 70 });
       setSubmittedSuccess({
         type: 'student',
@@ -280,16 +600,15 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
         const matchMadrasa = (t.madrasa_code || '').trim().toUpperCase() === madrasaCode.trim().toUpperCase();
         if (!matchMadrasa) return false;
 
-        const tName = normalizeName(t.name);
         const tPhone = normalizePhone(t.phone);
-
         const phoneMatches = tPhone && normQueryPhone && (tPhone === normQueryPhone || tPhone.endsWith(normQueryPhone) || normQueryPhone.endsWith(tPhone));
-        const nameMatches = tName.includes(normQueryName) || normQueryName.includes(tName);
+        const nameMatches = nameTokensMatch(t.name, alreadyName);
 
         return phoneMatches && nameMatches;
       });
 
       if (match) {
+        persistSession('usthad', match);
         if (match.approvalStatus === 'Approved') {
           setLookupResult({ type: 'usthad', status: 'approved', record: match });
           showToast(`Welcome back, Usthad ${match.name}!`);
@@ -305,16 +624,15 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
         const matchMadrasa = (s.madrasa_code || '').trim().toUpperCase() === madrasaCode.trim().toUpperCase();
         if (!matchMadrasa) return false;
 
-        const sName = normalizeName(s.name);
         const sPhone = normalizePhone(s.phone);
-
         const phoneMatches = sPhone && normQueryPhone && (sPhone === normQueryPhone || sPhone.endsWith(normQueryPhone) || normQueryPhone.endsWith(sPhone));
-        const nameMatches = sName.includes(normQueryName) || normQueryName.includes(sName);
+        const nameMatches = nameTokensMatch(s.name, alreadyName);
 
         return phoneMatches && nameMatches;
       });
 
       if (match) {
+        persistSession('student', match);
         if (match.approvalStatus === 'Approved') {
           setLookupResult({ type: 'student', status: 'approved', record: match });
           showToast(`Welcome back, ${match.name}!`);
@@ -326,6 +644,18 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
       }
     }
   };
+
+  if (isAutoNavigating) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-[#071326] via-[#042F24] to-[#064E3B] flex flex-col items-center justify-center p-4">
+        <BrandLogo size={48} variant="dark" />
+        <div className="mt-4 flex items-center gap-2 text-emerald-200 font-bold text-sm">
+          <RefreshCw className="w-4 h-4 animate-spin text-[#22C55E]" />
+          <span>Entering verified portal...</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#071326] via-[#042F24] to-[#064E3B] py-8 sm:py-12 px-3 sm:px-6">
@@ -395,8 +725,13 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
 
             <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
               <button
-                onClick={() => setSubmittedSuccess(null)}
-                className="px-6 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs hover:bg-slate-50 transition"
+                onClick={() => {
+                  clearPersistedSession();
+                  setSubmittedSuccess(null);
+                  setShowNewSessionChooser(false);
+                  setScreenMode(savedProfiles.length > 0 ? 'welcome_back' : 'role_chooser');
+                }}
+                className="px-6 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs hover:bg-slate-50 transition cursor-pointer"
               >
                 Submit Another Registration
               </button>
@@ -419,75 +754,283 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
               </div>
             </div>
 
-            {/* Primary Role Choice Switcher: "Usthad" vs "Are you a Student?" */}
-            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-100 mb-5">
-              <button
-                type="button"
-                onClick={() => {
-                  setRoleChoice('usthad');
-                  setLookupResult(null);
-                }}
-                className={`py-2.5 px-3 rounded-xl font-bold text-xs transition flex items-center justify-center gap-2 ${
-                  roleChoice === 'usthad'
-                    ? 'bg-[#064E3B] text-white shadow-md'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <UserCheck className="w-4 h-4" />
-                <span>Usthad</span>
-              </button>
+            {/* VIEW 1: WELCOME BACK SCREEN (Saved Profiles + Green "New session" Button) */}
+            {screenMode === 'welcome_back' && savedProfiles.length > 0 && (
+              <div className="space-y-4">
+                <div>
+                  <h3 className="text-lg font-black text-slate-900 leading-tight">Welcome back</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Select a saved profile to enter directly, or start a new session.
+                  </p>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setRoleChoice('student');
-                  setLookupResult(null);
-                }}
-                className={`py-2.5 px-3 rounded-xl font-bold text-xs transition flex items-center justify-center gap-2 ${
-                  roleChoice === 'student'
-                    ? 'bg-[#064E3B] text-white shadow-md'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <GraduationCap className="w-4 h-4" />
-                <span>Are you a Student?</span>
-              </button>
-            </div>
+                {/* Saved Profile Cards */}
+                <div className="space-y-2.5">
+                  {savedProfiles.map((profile, idx) => {
+                    const liveRecord = resolveSavedProfileRecord(profile);
+                    const isSynced = profile.role === 'usthad' ? !!dataLoaded?.teachers : !!dataLoaded?.students;
+                    const isApproved = liveRecord
+                      ? (liveRecord.approvalStatus === 'Approved' || liveRecord.status === 'Active')
+                      : null;
+                    const displayName = liveRecord?.name || profile.name;
+                    const isUsthad = profile.role === 'usthad';
+                    const detailsText = isUsthad
+                      ? (liveRecord?.classes?.length > 0
+                          ? liveRecord.classes.map(c => `${c.class_name}${c.division && c.division !== 'None' ? ` Div ${c.division}` : ''}`).join(', ')
+                          : 'Faculty Portal')
+                      : (liveRecord
+                          ? `${liveRecord.class_name || ''} ${liveRecord.division && liveRecord.division !== 'None' ? `Div ${liveRecord.division}` : ''} • Roll #${liveRecord.roll_number || ''}`
+                          : 'Student Portal');
 
-            {/* SUB-TOGGLE: "New Join" vs "Already Joined" */}
-            <div className="flex items-center justify-center gap-2 mb-6">
-              <button
-                type="button"
-                onClick={() => {
-                  if (roleChoice === 'usthad') setUsthadMode('new');
-                  else setStudentMode('new');
-                  setLookupResult(null);
-                }}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition border ${
-                  (roleChoice === 'usthad' ? usthadMode : studentMode) === 'new'
-                    ? 'bg-[#10B981] text-white border-[#10B981] shadow-xs'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                + New Join
-              </button>
+                    return (
+                      <div
+                        key={`${profile.role}_${profile.recordId || idx}`}
+                        onClick={() => handleSelectSavedProfile(profile)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleSelectSavedProfile(profile);
+                          }
+                        }}
+                        className="group p-3.5 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 hover:bg-emerald-50 hover:border-[#10B981] transition cursor-pointer flex items-center justify-between gap-3 shadow-2xs"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className={`w-11 h-11 rounded-2xl flex items-center justify-center font-black text-base shrink-0 shadow-xs ${
+                            isUsthad ? 'bg-[#064E3B] text-[#22C55E]' : 'bg-[#10B981] text-white'
+                          }`}>
+                            {(displayName || 'U').charAt(0).toUpperCase()}
+                          </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (roleChoice === 'usthad') setUsthadMode('already');
-                  else setStudentMode('already');
-                  setLookupResult(null);
-                }}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition border ${
-                  (roleChoice === 'usthad' ? usthadMode : studentMode) === 'already'
-                    ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-xs'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                ✓ Already Joined
-              </button>
-            </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-extrabold text-slate-900 text-sm truncate">
+                                {displayName}
+                              </span>
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
+                                isUsthad ? 'bg-[#064E3B]/10 text-[#064E3B]' : 'bg-blue-100 text-blue-800'
+                              }`}>
+                                {isUsthad ? 'Usthad' : 'Student'}
+                              </span>
+                              {isSynced && isApproved === true && (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                  Approved
+                                </span>
+                              )}
+                              {isSynced && isApproved === false && (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                  Pending
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                              {detailsText}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white border border-emerald-200 text-[#064E3B] font-bold text-[11px] group-hover:bg-[#064E3B] group-hover:text-white group-hover:border-[#064E3B] transition">
+                            <span>{isApproved === false ? 'Status' : 'Enter'}</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </span>
+                          <button
+                            type="button"
+                            title="Remove saved profile"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeSavedProfile(profile);
+                            }}
+                            className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Bottom Green "New session" Button -> Compact Role Chooser */}
+                <div className="pt-2 border-t border-slate-100">
+                  {!showNewSessionChooser ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowNewSessionChooser(true)}
+                      className="w-full py-3 px-4 rounded-2xl bg-[#10B981] hover:bg-[#059669] text-white font-extrabold text-sm shadow-md shadow-emerald-900/15 transition flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4 stroke-[2.5]" />
+                      <span>New session</span>
+                    </button>
+                  ) : (
+                    <div className="p-4 rounded-2xl bg-[#F2F8F4] border border-emerald-200 space-y-3 animate-fade-in">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-xs sm:text-sm font-black text-slate-900">Start a New Session</h4>
+                          <p className="text-[11px] text-slate-500">Choose your role to open its portal window</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowNewSessionChooser(false)}
+                          title="Cancel"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white transition cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => openRoleWindow('usthad', 'new')}
+                          className="p-3.5 rounded-xl bg-white hover:bg-[#064E3B] text-slate-900 hover:text-white border border-emerald-200 hover:border-[#064E3B] transition shadow-2xs flex items-center gap-3 text-left group cursor-pointer"
+                        >
+                          <div className="w-9 h-9 rounded-xl bg-emerald-100 group-hover:bg-white/15 text-[#064E3B] group-hover:text-[#22C55E] flex items-center justify-center shrink-0 transition">
+                            <UserCheck className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-black text-xs sm:text-sm leading-tight">Are you Usthad?</div>
+                            <div className="text-[10px] text-slate-500 group-hover:text-emerald-200 mt-0.5">Open Usthad window</div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => openRoleWindow('student', 'new')}
+                          className="p-3.5 rounded-xl bg-white hover:bg-[#064E3B] text-slate-900 hover:text-white border border-emerald-200 hover:border-[#064E3B] transition shadow-2xs flex items-center gap-3 text-left group cursor-pointer"
+                        >
+                          <div className="w-9 h-9 rounded-xl bg-emerald-100 group-hover:bg-white/15 text-[#064E3B] group-hover:text-[#22C55E] flex items-center justify-center shrink-0 transition">
+                            <GraduationCap className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-black text-xs sm:text-sm leading-tight">Are you Student?</div>
+                            <div className="text-[10px] text-slate-500 group-hover:text-emerald-200 mt-0.5">Open Student window</div>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 2: FRESH DEVICE ROLE CHOOSER (No saved sessions yet) */}
+            {screenMode === 'role_chooser' && (
+              <div className="space-y-4">
+                <div className="text-center sm:text-left">
+                  <h3 className="text-lg font-black text-slate-900">Choose Your Role</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Select whether you are an Usthad or a Student to continue.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => openRoleWindow('usthad', 'new')}
+                    className="p-4 sm:p-5 rounded-2xl bg-[#F2F8F4] hover:bg-[#064E3B] text-slate-900 hover:text-white border border-emerald-200 hover:border-[#064E3B] transition shadow-xs flex sm:flex-col items-center sm:items-start gap-3.5 text-left group cursor-pointer"
+                  >
+                    <div className="w-11 h-11 rounded-2xl bg-[#064E3B] group-hover:bg-white/15 text-[#22C55E] flex items-center justify-center shrink-0 shadow-xs transition">
+                      <UserCheck className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="font-black text-sm sm:text-base">Are you Usthad?</div>
+                      <div className="text-[11px] text-slate-500 group-hover:text-emerald-200 mt-0.5">
+                        Register or access your Usthad teaching portal
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openRoleWindow('student', 'new')}
+                    className="p-4 sm:p-5 rounded-2xl bg-[#F2F8F4] hover:bg-[#064E3B] text-slate-900 hover:text-white border border-emerald-200 hover:border-[#064E3B] transition shadow-xs flex sm:flex-col items-center sm:items-start gap-3.5 text-left group cursor-pointer"
+                  >
+                    <div className="w-11 h-11 rounded-2xl bg-[#10B981] group-hover:bg-white/15 text-white group-hover:text-[#22C55E] flex items-center justify-center shrink-0 shadow-xs transition">
+                      <GraduationCap className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="font-black text-sm sm:text-base">Are you Student?</div>
+                      <div className="text-[11px] text-slate-500 group-hover:text-emerald-200 mt-0.5">
+                        Enroll as a student or access your student portal
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 3: DEDICATED ROLE WINDOW (Usthad or Student) */}
+            {screenMode === 'role_window' && (
+              <>
+                {/* Role Window Header Bar with Back button */}
+                <div className="flex items-center justify-between gap-2 pb-4 mb-4 border-b border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearPersistedSession();
+                      setLookupResult(null);
+                      setAlreadyName('');
+                      setAlreadyPhone('');
+                      setShowNewSessionChooser(false);
+                      setScreenMode(savedProfiles.length > 0 ? 'welcome_back' : 'role_chooser');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back</span>
+                  </button>
+
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#064E3B] text-white text-xs font-extrabold shadow-2xs">
+                    {roleChoice === 'usthad' ? (
+                      <>
+                        <UserCheck className="w-3.5 h-3.5 text-[#22C55E]" />
+                        <span>Usthad Window</span>
+                      </>
+                    ) : (
+                      <>
+                        <GraduationCap className="w-3.5 h-3.5 text-[#22C55E]" />
+                        <span>Student Window</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* SUB-TOGGLE: "New Join" vs "Already Joined" */}
+                <div className="flex items-center justify-center gap-2 mb-6">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (roleChoice === 'usthad') setUsthadMode('new');
+                      else setStudentMode('new');
+                      setLookupResult(null);
+                    }}
+                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition border cursor-pointer ${
+                      (roleChoice === 'usthad' ? usthadMode : studentMode) === 'new'
+                        ? 'bg-[#10B981] text-white border-[#10B981] shadow-xs'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    + New Join
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (roleChoice === 'usthad') setUsthadMode('already');
+                      else setStudentMode('already');
+                      setLookupResult(null);
+                    }}
+                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition border cursor-pointer ${
+                      (roleChoice === 'usthad' ? usthadMode : studentMode) === 'already'
+                        ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-xs'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    ✓ Already Joined
+                  </button>
+                </div>
 
             {/* SECTION A: USTHAD SECTION */}
             {roleChoice === 'usthad' && (
@@ -498,43 +1041,47 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                     <div className="border-b border-slate-100 pb-2">
                       <h3 className="font-bold text-slate-900 text-sm">Usthad Portal Access (Already Joined)</h3>
                       <p className="text-slate-500 text-[11px]">
-                        Enter your registered Name and Phone Number to verify your approval status and access your Usthad portal.
+                        {lookupResult?.status === 'pending'
+                          ? 'Your registered Usthad profile is currently under review by Sadar Usthad.'
+                          : 'Enter your registered Name and Phone Number to verify your approval status and access your Usthad portal.'}
                       </p>
                     </div>
 
-                    <form onSubmit={handleAlreadyJoinedLookup} className="space-y-3">
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">Usthad Name *</label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="e.g. Usthad Abdul Rasheed"
-                          value={alreadyName}
-                          onChange={(e) => setAlreadyName(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
-                        />
-                      </div>
+                    {(!lookupResult || lookupResult.status === 'not_found') && (
+                      <form onSubmit={handleAlreadyJoinedLookup} className="space-y-3">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Usthad Name *</label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="e.g. Usthad Abdul Rasheed"
+                            value={alreadyName}
+                            onChange={(e) => setAlreadyName(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                          />
+                        </div>
 
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">Registered Phone / WhatsApp *</label>
-                        <input
-                          type="tel"
-                          required
-                          placeholder="+91 94471 22334"
-                          value={alreadyPhone}
-                          onChange={(e) => setAlreadyPhone(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
-                        />
-                      </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Registered Phone / WhatsApp *</label>
+                          <input
+                            type="tel"
+                            required
+                            placeholder="+91 94471 22334"
+                            value={alreadyPhone}
+                            onChange={(e) => setAlreadyPhone(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                          />
+                        </div>
 
-                      <button
-                        type="submit"
-                        className="w-full py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-2"
-                      >
-                        <LogIn className="w-4 h-4 text-[#22C55E]" />
-                        <span>Join / Access Usthad Portal</span>
-                      </button>
-                    </form>
+                        <button
+                          type="submit"
+                          className="w-full py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-2"
+                        >
+                          <LogIn className="w-4 h-4 text-[#22C55E]" />
+                          <span>Join / Access Usthad Portal</span>
+                        </button>
+                      </form>
+                    )}
 
                     {/* Lookup Result Feedback */}
                     {lookupResult && (
@@ -557,12 +1104,15 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                             </div>
 
                             <button
-                              onClick={() => onNavigate({
-                                view: 'teacher',
-                                madrasaCode: madrasaCode,
-                                teacherId: lookupResult.record.id
-                              })}
-                              className="w-full py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-1.5"
+                              onClick={() => {
+                                persistSession('usthad', lookupResult.record);
+                                onNavigate({
+                                  view: 'teacher',
+                                  madrasaCode: madrasaCode,
+                                  teacherId: lookupResult.record.id
+                                });
+                              }}
+                              className="w-full py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <span>Enter Usthad Portal</span>
                               <ArrowRight className="w-4 h-4" />
@@ -582,13 +1132,31 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                             </div>
 
                             <p className="text-xs text-amber-800 leading-relaxed">
-                              Your registration was submitted successfully. <strong>Sadar Usthad ({currentMadrasa?.sadar_name || 'Madrasa Admin'})</strong> has not approved your profile yet. Once approved, you can enter your portal.
+                              Your registration was submitted successfully. <strong>Sadar Usthad ({currentMadrasa?.sadar_name || 'Madrasa Admin'})</strong> has not approved your profile yet. Once approved, this screen will automatically refresh and enter your teaching portal.
                             </p>
 
                             <div className="bg-white p-3 rounded-xl border border-amber-200 text-slate-700 text-xs space-y-1">
                               <div>Submitted Name: <strong className="text-slate-900">{lookupResult.record.name}</strong></div>
                               <div>Phone: {lookupResult.record.phone}</div>
                               <div>Requested Classes: {lookupResult.record.classes?.map(c => `${c.class_name} ${c.division || ''}`).join(', ')}</div>
+                            </div>
+
+                            <div className="pt-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  clearPersistedSession();
+                                  setLookupResult(null);
+                                  setAlreadyName('');
+                                  setAlreadyPhone('');
+                                  setShowNewSessionChooser(false);
+                                  setScreenMode(savedProfiles.length > 0 ? 'welcome_back' : 'role_chooser');
+                                }}
+                                className="w-full py-2 px-3 rounded-xl border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5 text-amber-700" />
+                                <span>Switch Account / Register Another Person</span>
+                              </button>
                             </div>
                           </div>
                         )}
@@ -776,43 +1344,47 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                     <div className="border-b border-slate-100 pb-2">
                       <h3 className="font-bold text-slate-900 text-sm">Student Portal Access (Already Joined)</h3>
                       <p className="text-slate-500 text-[11px]">
-                        Enter your registered Student Name and Phone Number to check your status and access your portal.
+                        {lookupResult?.status === 'pending'
+                          ? 'Your student enrollment request is awaiting Class Usthad acceptance.'
+                          : 'Enter your registered Student Name and Phone Number to check your status and access your portal.'}
                       </p>
                     </div>
 
-                    <form onSubmit={handleAlreadyJoinedLookup} className="space-y-3">
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">Student Full Name *</label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="e.g. Ahmad Bilal"
-                          value={alreadyName}
-                          onChange={(e) => setAlreadyName(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
-                        />
-                      </div>
+                    {(!lookupResult || lookupResult.status === 'not_found') && (
+                      <form onSubmit={handleAlreadyJoinedLookup} className="space-y-3">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Student Full Name *</label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="e.g. Ahmad Bilal"
+                            value={alreadyName}
+                            onChange={(e) => setAlreadyName(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                          />
+                        </div>
 
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">Registered Phone / WhatsApp *</label>
-                        <input
-                          type="tel"
-                          required
-                          placeholder="+91 98470 11111"
-                          value={alreadyPhone}
-                          onChange={(e) => setAlreadyPhone(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
-                        />
-                      </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Registered Phone / WhatsApp *</label>
+                          <input
+                            type="tel"
+                            required
+                            placeholder="+91 98470 11111"
+                            value={alreadyPhone}
+                            onChange={(e) => setAlreadyPhone(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                          />
+                        </div>
 
-                      <button
-                        type="submit"
-                        className="w-full py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-2"
-                      >
-                        <LogIn className="w-4 h-4 text-[#22C55E]" />
-                        <span>Join / Access Student Portal</span>
-                      </button>
-                    </form>
+                        <button
+                          type="submit"
+                          className="w-full py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-2"
+                        >
+                          <LogIn className="w-4 h-4 text-[#22C55E]" />
+                          <span>Join / Access Student Portal</span>
+                        </button>
+                      </form>
+                    )}
 
                     {/* Lookup Result Feedback */}
                     {lookupResult && (
@@ -844,12 +1416,15 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                             </div>
 
                             <button
-                              onClick={() => onNavigate({
-                                view: 'student',
-                                madrasaCode: madrasaCode,
-                                studentId: lookupResult.record.id
-                              })}
-                              className="w-full py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-1.5"
+                              onClick={() => {
+                                persistSession('student', lookupResult.record);
+                                onNavigate({
+                                  view: 'student',
+                                  madrasaCode: madrasaCode,
+                                  studentId: lookupResult.record.id
+                                });
+                              }}
+                              className="w-full py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <span>Open Student Portal</span>
                               <ArrowRight className="w-4 h-4" />
@@ -869,13 +1444,31 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                             </div>
 
                             <p className="text-xs text-amber-800 leading-relaxed">
-                              Your request has been registered and delivered to your Class Usthad for acceptance. You will be able to access your student portal once accepted.
+                              Your request has been registered and delivered to your Class Usthad for acceptance. Once accepted, this screen will automatically refresh and enter your student portal.
                             </p>
 
                             <div className="bg-white p-3 rounded-xl border border-amber-200 text-slate-700 text-xs space-y-1">
                               <div>Student Name: <strong className="text-slate-900">{lookupResult.record.name}</strong></div>
                               <div>Class & Div: {lookupResult.record.class_name} {lookupResult.record.division || ''} (Roll #{lookupResult.record.roll_number})</div>
                               <div>Parent: {lookupResult.record.parent_name}</div>
+                            </div>
+
+                            <div className="pt-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  clearPersistedSession();
+                                  setLookupResult(null);
+                                  setAlreadyName('');
+                                  setAlreadyPhone('');
+                                  setShowNewSessionChooser(false);
+                                  setScreenMode(savedProfiles.length > 0 ? 'welcome_back' : 'role_chooser');
+                                }}
+                                className="w-full py-2 px-3 rounded-xl border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5 text-amber-700" />
+                                <span>Switch Account / Register Another Person</span>
+                              </button>
                             </div>
                           </div>
                         )}
@@ -1128,6 +1721,8 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                   </form>
                 )}
               </>
+            )}
+            </>
             )}
           </div>
         )}

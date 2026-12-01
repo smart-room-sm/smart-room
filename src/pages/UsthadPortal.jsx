@@ -6,7 +6,7 @@ import {
   Calendar, BookOpen, Award, Check, Phone, Plus, Bell, Eye,
   ArrowLeft, ArrowRight, Shield, Sparkles, ChevronRight, CheckSquare,
   Home, LogIn, Menu as MenuIcon, ListFilter, AlertCircle, Trash2,
-  DollarSign, Receipt
+  DollarSign, Receipt, LogOut
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -240,6 +240,37 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     setHwDesc('');
   };
 
+  const handleSwitchAccount = () => {
+    try {
+      const currMad = (madrasaCode || '').trim().toUpperCase();
+      if (currentUsthad && !isSadarViewing) {
+        const profilesKey = `smart_room_sessions_${currMad}`;
+        const existingRaw = localStorage.getItem(profilesKey);
+        const existing = existingRaw ? JSON.parse(existingRaw) : [];
+        const list = Array.isArray(existing) ? existing : [];
+        const entry = {
+          role: 'usthad',
+          madrasaCode: currMad,
+          recordId: currentUsthad.id,
+          name: currentUsthad.name,
+          phone: currentUsthad.phone,
+          updatedAt: new Date().toISOString()
+        };
+        const filtered = list.filter(p => !(p && p.role === 'usthad' && p.recordId === currentUsthad.id));
+        localStorage.setItem(profilesKey, JSON.stringify([entry, ...filtered]));
+      }
+      localStorage.removeItem(`smart_room_session_${currMad}`);
+      localStorage.removeItem('smart_room_user_session');
+    } catch (e) {
+      console.error(e);
+    }
+    if (onNavigate) {
+      onNavigate({ view: 'join', madrasaCode, isJoin: true });
+    } else {
+      window.location.search = `?madrasa=${madrasaCode}&join=true`;
+    }
+  };
+
   const handleCheckIn = () => {
     setCheckedInToday(true);
     confetti({ particleCount: 40, spread: 60 });
@@ -252,12 +283,12 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
         <div className="bg-white rounded-2xl p-6 shadow-md text-center max-w-sm">
           <AlertCircle className="w-10 h-10 text-amber-500 mx-auto mb-2" />
           <h3 className="font-bold text-slate-800">Usthad Not Found</h3>
-          <p className="text-xs text-slate-500 mt-1">This teacher ID does not exist or has not been approved.</p>
+          <p className="text-xs text-slate-500 mt-1">This teacher record does not exist or has been removed.</p>
           <button
-            onClick={() => window.location.reload()}
-            className="mt-4 px-4 py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold"
+            onClick={handleSwitchAccount}
+            className="mt-4 px-4 py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
           >
-            Retry
+            Back to Join Page
           </button>
         </div>
       </div>
@@ -287,9 +318,9 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
 
         {/* Usthad Profile & Assigned Classes Bar (Assigned classes in the open space on the right) */}
         <div className="bg-gradient-to-r from-[#071326] via-[#042F24] to-[#064E3B] text-white px-4 sm:px-6 lg:px-8 py-2.5 sm:py-3 border-b border-emerald-900/60 backdrop-blur-md">
-          <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             {/* Left: Usthad Identity */}
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#22C55E]/20 border border-[#22C55E]/40 flex items-center justify-center text-[#22C55E] font-black text-base sm:text-lg shrink-0">
                 {currentUsthad.name?.charAt(0) || 'U'}
               </div>
@@ -310,10 +341,10 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
             </div>
 
             {/* Right: Assigned Teaching Classes & Check-in in the open space */}
-            <div className="flex items-center gap-2 flex-wrap md:justify-end">
+            <div className="flex items-center gap-2 flex-wrap lg:justify-end">
               {/* Assigned Classes */}
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="hidden lg:inline text-[10px] font-bold uppercase tracking-wider text-emerald-300 mr-0.5">
+                <span className="hidden xl:inline text-[10px] font-bold uppercase tracking-wider text-emerald-300 mr-0.5">
                   Classes:
                 </span>
                 {assignedClasses.map((cls, idx) => {
@@ -348,6 +379,16 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>{checkedInToday ? 'Checked In ✓' : 'Daily Check-In'}</span>
+              </button>
+
+              {/* Switch Account Button */}
+              <button
+                onClick={handleSwitchAccount}
+                title="Switch Account / Sign Out"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition shadow-sm shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5 text-red-300" />
+                <span>Switch Account</span>
               </button>
             </div>
           </div>

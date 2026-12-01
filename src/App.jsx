@@ -16,12 +16,18 @@ function AppContent() {
   // Parse URL query parameters
   const getUrlParams = () => {
     const params = new URLSearchParams(window.location.search);
+    const madrasa = params.get('madrasa') || null;
+    const role = params.get('role') || null;
+    const teacher = params.get('teacher') || null;
+    const student = params.get('student') || null;
+    const isJoinParam = params.get('join') === 'true';
+
     return {
-      madrasa: params.get('madrasa') || null,
-      role: params.get('role') || null,
-      join: params.get('join') === 'true',
-      teacher: params.get('teacher') || null,
-      student: params.get('student') || null,
+      madrasa,
+      role,
+      join: isJoinParam || (!!madrasa && !role && !teacher && !student),
+      teacher,
+      student,
       view: params.get('view') || null,
       isSadarViewing: params.get('sadar_view') === 'true'
     };

@@ -24,6 +24,11 @@ export function DataProvider({ children }) {
   const [announcements, setAnnouncements] = useState([]);
   const [fees, setFees] = useState([]);
 
+  const [dataLoaded, setDataLoaded] = useState({
+    madrasas: false,
+    teachers: false,
+    students: false
+  });
   const [loading, setLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState('connecting'); // connecting, synced, error
   const [toastMessage, setToastMessage] = useState(null);
@@ -53,9 +58,11 @@ export function DataProvider({ children }) {
             const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             setMadrasas(list);
             setSyncStatus('synced');
+            setDataLoaded(prev => ({ ...prev, madrasas: true }));
           }, (err) => {
             console.error('Firestore madrasas listener error:', err);
             setSyncStatus('error');
+            setDataLoaded(prev => ({ ...prev, madrasas: true }));
           })
         );
 
@@ -70,8 +77,10 @@ export function DataProvider({ children }) {
               }
             });
             setTeachers(Array.from(docMap.values()));
+            setDataLoaded(prev => ({ ...prev, teachers: true }));
           }, (err) => {
             console.error('Firestore teachers listener error:', err);
+            setDataLoaded(prev => ({ ...prev, teachers: true }));
           })
         );
 
@@ -86,8 +95,10 @@ export function DataProvider({ children }) {
               }
             });
             setStudents(Array.from(docMap.values()));
+            setDataLoaded(prev => ({ ...prev, students: true }));
           }, (err) => {
             console.error('Firestore students listener error:', err);
+            setDataLoaded(prev => ({ ...prev, students: true }));
           })
         );
 
@@ -529,6 +540,7 @@ export function DataProvider({ children }) {
         announcements,
         fees,
         loading,
+        dataLoaded,
         syncStatus,
         toastMessage,
         showToast,
