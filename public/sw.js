@@ -1,5 +1,5 @@
 // SMART ROOM Service Worker - Network-First for HTML/SPA
-const CACHE_NAME = 'smart-room-cache-v5';
+const CACHE_NAME = 'smart-room-cache-v6';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

@@ -68,7 +68,30 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   const assignedClasses = currentUsthad?.classes || [];
 
   const [selectedClassIndex, setSelectedClassIndex] = useState(0);
+  const [classDropdownOpen, setClassDropdownOpen] = useState(false);
+  const classDropdownRef = useRef(null);
   const activeClass = assignedClasses[selectedClassIndex] || assignedClasses[0] || { class_name: 'Class 1', division: 'None' };
+
+  // Close custom class dropdown on outside click or Escape key
+  useEffect(() => {
+    if (!classDropdownOpen) return;
+    const handlePointerDown = (e) => {
+      if (classDropdownRef.current && !classDropdownRef.current.contains(e.target)) {
+        setClassDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setClassDropdownOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [classDropdownOpen]);
 
   // Main navigation sections
   const [activeSection, setActiveSection] = useState('home'); // 'home' | 'roster' | 'attendance' | 'ibadah' | 'homework' | 'leaves' | 'diary' | 'exams' | 'ranking' | 'fees' | 'checkin'
@@ -761,32 +784,70 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                 </div>
               </div>
 
-              {/* Right: Compact Assigned Class Dropdown (▾) + Switch Account cleanly aligned in upper header */}
-              <div className="flex items-center justify-between md:justify-end gap-2 shrink-0">
-                <div className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#071326] shadow-md shadow-emerald-950/30 ring-1 ring-[#22C55E]/60 transition cursor-pointer">
-                  <BookOpen className="w-3.5 h-3.5 shrink-0 pointer-events-none text-[#071326]" />
-                  <span className="text-[11px] sm:text-xs font-black text-[#071326] whitespace-nowrap pointer-events-none">
-                    {formatClassDivisionLabel(activeClass.class_name, activeClass.division)}
-                  </span>
-                  <ChevronDown className="w-4 h-4 shrink-0 pointer-events-none text-[#071326]" />
-                  <select
+              {/* Right: Custom Dark/Emerald Assigned Class Dropdown + Switch Account cleanly aligned in upper header */}
+              <div className="flex items-center justify-between md:justify-end gap-2 shrink-0 relative z-50">
+                <div ref={classDropdownRef} className="relative">
+                  <button
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={classDropdownOpen}
                     aria-label="Select Assigned Class"
-                    value={selectedClassIndex}
-                    onChange={(e) => setSelectedClassIndex(Number(e.target.value))}
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    onClick={() => setClassDropdownOpen(prev => !prev)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#071326] text-[11px] sm:text-xs font-black shadow-md shadow-emerald-950/30 ring-1 ring-[#22C55E]/60 transition cursor-pointer whitespace-nowrap"
                   >
-                    {assignedClasses.length === 0 ? (
-                      <option value={0} className="bg-white text-slate-900 font-bold">
-                        {formatClassDivisionLabel(activeClass.class_name, activeClass.division)}
-                      </option>
-                    ) : (
-                      assignedClasses.map((cls, idx) => (
-                        <option key={idx} value={idx} className="bg-white text-slate-900 font-bold">
-                          {formatClassDivisionLabel(cls.class_name, cls.division)}
-                        </option>
-                      ))
-                    )}
-                  </select>
+                    <BookOpen className="w-3.5 h-3.5 shrink-0 text-[#071326]" />
+                    <span>{formatClassDivisionLabel(activeClass.class_name, activeClass.division)}</span>
+                    <ChevronDown
+                      className={`w-4 h-4 shrink-0 text-[#071326] transition-transform duration-150 ${
+                        classDropdownOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {classDropdownOpen && (
+                    <div
+                      role="listbox"
+                      aria-label="Assigned Teaching Classes"
+                      className="absolute left-0 md:left-auto md:right-0 top-full mt-2 min-w-[210px] sm:min-w-[228px] rounded-2xl bg-[#071326] border border-emerald-500/35 shadow-2xl shadow-black/50 p-1.5 z-50 ring-1 ring-white/10"
+                    >
+                      <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300/75 border-b border-white/10 mb-1">
+                        Assigned Classes
+                      </div>
+                      <div className="space-y-0.5 max-h-64 overflow-y-auto">
+                        {(assignedClasses.length === 0 ? [activeClass] : assignedClasses).map((cls, idx) => {
+                          const isSelected = assignedClasses.length === 0 ? idx === 0 : selectedClassIndex === idx;
+                          const label = formatClassDivisionLabel(cls.class_name, cls.division);
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                setSelectedClassIndex(idx);
+                                setClassDropdownOpen(false);
+                              }}
+                              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer text-left ${
+                                isSelected
+                                  ? 'bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/40'
+                                  : 'text-slate-100 hover:bg-white/10 hover:text-white border border-transparent'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <BookOpen
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    isSelected ? 'text-[#22C55E]' : 'text-emerald-400/70'
+                                  }`}
+                                />
+                                <span className="truncate">{label}</span>
+                              </span>
+                              {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-[#22C55E]" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <button
