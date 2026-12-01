@@ -1,12 +1,23 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import { sortStudentsBoysFirst } from '../utils/sorting';
+import Avatar from '../components/Avatar';
+import ImageCropperModal from '../components/ImageCropperModal';
+import { AdminCheckInView, AdminAttendanceView } from '../components/admin/AdminCheckInAndAttendanceViews';
+import {
+  AdminExamsView,
+  AdminIbadahRankingView,
+  AdminReportsView,
+  AdminNoticesView,
+  AdminConfigView
+} from '../components/admin/AdminExamsIbadahReportsConfigViews';
 import {
   School, Users, GraduationCap, CheckCircle2, XCircle, Share2, Copy,
   ExternalLink, UserCheck, Clock, BookOpen, Award, Bell, Settings,
   Calendar, DollarSign, BarChart3, ChevronRight, ArrowLeft, Filter,
   Phone, UserPlus, Check, Eye, Trash2, Home, Sparkles, CreditCard,
-  FileText, ShieldCheck, Heart, Plus, Search, Receipt
+  FileText, ShieldCheck, Heart, Plus, Search, Receipt, LogOut,
+  MessageCircle, Download, Printer, Camera
 } from 'lucide-react';
 
 export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
@@ -15,15 +26,29 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
     students,
     attendance,
     ibadahRecords,
+    homework = [],
+    leaveRequests = [],
+    announcements = [],
+    teacherCheckIns = [],
+    exams = [],
     fees = [],
     approveUsthad,
     rejectUsthad,
     removeTeacher,
+    updateTeacherPhoto,
     approveStudent,
     rejectStudent,
+    registerStudent,
     createFee,
     updateFeePayment,
     deleteFee,
+    updateMadrasa,
+    createExam,
+    updateExamMarks,
+    updateExamStatus,
+    deleteExam,
+    addAnnouncement,
+    deleteAnnouncement,
     showToast
   } = useData();
 
@@ -34,6 +59,24 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
 
   // Dedicated class/division window selection for Students view (null = show assigned class grid)
   const [selectedClassKey, setSelectedClassKey] = useState(null);
+  const [studentSearchQuery, setStudentSearchQuery] = useState('');
+  const [studentGenderFilter, setStudentGenderFilter] = useState('all'); // 'all' | 'boy' | 'girl'
+
+  // Direct Student Admission modal state
+  const [showAddStudentModal, setShowAddStudentModal] = useState(false);
+  const [newStudentForm, setNewStudentForm] = useState({
+    name: '',
+    gender: 'Boy',
+    parent_name: '',
+    phone: '',
+    roll_number: '',
+    class_key: ''
+  });
+
+  // Usthad Photo Cropper modal state
+  const photoInputRef = useRef(null);
+  const [cropTargetTeacher, setCropTargetTeacher] = useState(null);
+  const [cropImageFile, setCropImageFile] = useState(null);
 
   // Fee modal and state
   const [showFeeModal, setShowFeeModal] = useState(false);
@@ -41,10 +84,13 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
   const [feeAmount, setFeeAmount] = useState('');
   const [feeDesc, setFeeDesc] = useState('');
   const [feeDueDate, setFeeDueDate] = useState('');
+  const [feeType, setFeeType] = useState('one_time'); // 'one_time' | 'recurring'
+  const [recurringDay, setRecurringDay] = useState('5');
   const [selectedClassesForFee, setSelectedClassesForFee] = useState([]);
   const [selectedFeeFilter, setSelectedFeeFilter] = useState('all');
   const [selectedClassFilterForFee, setSelectedClassFilterForFee] = useState('all');
   const [feeSearchQuery, setFeeSearchQuery] = useState('');
+  const [receiptModalData, setReceiptModalData] = useState(null);
 
   // Filter isolated data for this madrasa, strictly excluding removed records
   const madrasaTeachers = teachers.filter(t => t.madrasa_code === madrasa.code && t.status !== 'Removed');
@@ -52,13 +98,14 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
   const activeTeachers = madrasaTeachers.filter(t => t.approvalStatus === 'Approved');
 
   const madrasaStudents = students.filter(s => s.madrasa_code === madrasa.code && s.status !== 'Removed');
+  const pendingStudents = madrasaStudents.filter(s => s.approvalStatus === 'Pending Usthad Approval');
   const approvedStudents = madrasaStudents.filter(s => s.approvalStatus === 'Approved');
 
   // Today attendance stats
   const todayStr = new Date().toISOString().split('T')[0];
   const todayAttendance = attendance.filter(a => a.madrasa_code === madrasa.code && a.date === todayStr);
   const presentCount = todayAttendance.filter(a => a.status === 'Present').length;
-  const attendanceRate = todayAttendance.length > 0 ? Math.round((presentCount / todayAttendance.length) * 100) : 94;
+  const attendanceRate = todayAttendance.length > 0 ? Math.round((presentCount / todayAttendance.length) * 100) : 0;
 
   // Single Join Link
   const joinLink = `${window.location.origin}/?madrasa=${madrasa.code}&join=true`;
@@ -217,7 +264,117 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
   });
 
   const pendingFeeDues = totalFeeDemand - totalFeeCollected;
-  const liveCollectionRate = totalFeeDemand > 0 ? Math.round((totalFeeCollected / totalFeeDemand) * 100) : 100;
+  const liveCollectionRate = totalFeeDemand > 0 ? Math.round((totalFeeCollected / totalFeeDemand) * 100) : 0;
+
+  const isFeeOverdue = (fee) => {
+    const today = new Date();
+    const todayIso = today.toISOString().split('T')[0];
+    if (fee.fee_type === 'recurring') {
+      const dueDay = Number(fee.recurring_day || 5);
+      return today.getDate() > dueDay;
+    }
+    if (fee.due_date && /^\d{4}-\d{2}-\d{2}$/.test(fee.due_date)) {
+      return todayIso > fee.due_date;
+    }
+    return false;
+  };
+
+  const handleSwitchAccount = () => {
+    try {
+      const codeUpper = (madrasa.code || '').trim().toUpperCase();
+      const profilesKey = `smart_room_sessions_${codeUpper}`;
+      const sessionKey = `smart_room_session_${codeUpper}`;
+      const existingRaw = localStorage.getItem(profilesKey);
+      const existing = existingRaw ? JSON.parse(existingRaw) : [];
+      const list = Array.isArray(existing) ? existing : [];
+      if (!list.some(p => p && p.role === 'sadar')) {
+        const sadarEntry = {
+          role: 'sadar',
+          madrasaCode: codeUpper,
+          recordId: codeUpper,
+          name: madrasa.sadar_name || 'Sadar Usthad',
+          madrasaName: madrasa.name || `Madrasa ${codeUpper}`,
+          phone: madrasa.phone || '',
+          updatedAt: new Date().toISOString()
+        };
+        localStorage.setItem(profilesKey, JSON.stringify([sadarEntry, ...list]));
+      }
+      localStorage.removeItem(sessionKey);
+      localStorage.removeItem('smart_room_user_session');
+    } catch (err) {
+      console.error('Switch account storage error:', err);
+    }
+    onNavigate({ view: 'join', madrasaCode: madrasa.code, isJoin: true });
+  };
+
+  const handleOpenTeacherPhotoUpload = (teacher) => {
+    setCropTargetTeacher(teacher);
+    if (photoInputRef.current) {
+      photoInputRef.current.value = '';
+      photoInputRef.current.click();
+    }
+  };
+
+  const handleTeacherPhotoFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCropImageFile(file);
+  };
+
+  const handleSaveTeacherPhotoCrop = async (croppedBase64) => {
+    if (!cropTargetTeacher) return;
+    await updateTeacherPhoto(cropTargetTeacher.id, croppedBase64);
+    setCropImageFile(null);
+    setCropTargetTeacher(null);
+  };
+
+  const handleOpenAddStudentModal = () => {
+    setNewStudentForm({
+      name: '',
+      gender: 'Boy',
+      parent_name: '',
+      phone: '',
+      roll_number: '',
+      class_key: selectedClassKey || (assignedClassesList[0]?.key || '')
+    });
+    setShowAddStudentModal(true);
+  };
+
+  const handleCreateDirectStudentSubmit = async (e) => {
+    e.preventDefault();
+    const clsItem = assignedClassesList.find(c => c.key === newStudentForm.class_key) || assignedClassesList[0];
+    if (!clsItem) {
+      showToast('Please select an assigned class first', 'error');
+      return;
+    }
+    if (!newStudentForm.name.trim() || !newStudentForm.roll_number.trim()) {
+      showToast('Student name and roll number are required', 'error');
+      return;
+    }
+    const matchingUsthad = activeTeachers.find(t =>
+      (t.classes || []).some(c => {
+        const cNum = (c.class_name || '').replace(/^Class\s*/i, '').trim().toLowerCase();
+        const cDiv = (!c.division || c.division.toLowerCase() === 'none') ? 'none' : c.division.toLowerCase();
+        return cNum === clsItem.class_number.toLowerCase() && cDiv === clsItem.division.toLowerCase();
+      })
+    );
+
+    const res = await registerStudent({
+      madrasa_code: madrasa.code,
+      name: newStudentForm.name.trim(),
+      gender: newStudentForm.gender,
+      parent_name: newStudentForm.parent_name.trim() || 'Parent',
+      phone: newStudentForm.phone.trim(),
+      class_name: clsItem.class_name,
+      division: clsItem.division,
+      roll_number: newStudentForm.roll_number.trim(),
+      usthad_id: matchingUsthad?.id || '',
+      autoApprove: true
+    });
+    if (res.success) {
+      setShowAddStudentModal(false);
+    }
+  };
 
   const handleToggleClassForFee = (classKey) => {
     setSelectedClassesForFee(prev => 
@@ -249,7 +406,9 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
       title: feeTitle.trim(),
       amount: Number(feeAmount),
       description: feeDesc.trim() || 'General Fee Installment',
-      due_date: feeDueDate || 'Term Due',
+      fee_type: feeType,
+      recurring_day: feeType === 'recurring' ? Number(recurringDay || 5) : null,
+      due_date: feeType === 'recurring' ? `Monthly (Day ${recurringDay || 5})` : (feeDueDate || 'Term Due'),
       applicable_classes: selectedClassesForFee,
       created_by: madrasa.sadar_name || 'Sadar Usthad',
       created_by_role: 'sadar',
@@ -263,6 +422,8 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
       setFeeAmount('');
       setFeeDesc('');
       setFeeDueDate('');
+      setFeeType('one_time');
+      setRecurringDay('5');
       setSelectedClassesForFee([]);
     }
   };
@@ -289,9 +450,10 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
   });
 
   // Bottom 5 fixed buttons
+  const totalPendingApprovals = pendingTeachers.length + pendingStudents.length;
   const bottomNavItems = [
     { id: 'home', label: 'Home', icon: Home },
-    { id: 'approvals', label: 'Approvals', icon: Clock, badge: pendingTeachers.length, badgeColor: 'bg-amber-500' },
+    { id: 'approvals', label: 'Approvals', icon: Clock, badge: totalPendingApprovals, badgeColor: 'bg-amber-500' },
     { id: 'teachers', label: 'Teachers', icon: Users, badge: activeTeachers.length, badgeColor: 'bg-emerald-600' },
     { id: 'students', label: 'Students', icon: GraduationCap, badge: approvedStudents.length, badgeColor: 'bg-emerald-600' },
     { id: 'fees', label: 'Fees', icon: DollarSign },
@@ -378,7 +540,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                   <span className="text-[11px] px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
                     Sadar Usthad Portal
                   </span>
-                  {pendingTeachers.length > 0 && (
+                  {totalPendingApprovals > 0 && (
                     <button
                       onClick={() => {
                         setActiveModule('approvals');
@@ -387,7 +549,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                       className="px-2 py-0.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold animate-pulse flex items-center gap-1 shadow-2xs transition cursor-pointer"
                     >
                       <Clock className="w-3 h-3" />
-                      <span>{pendingTeachers.length} Pending Approval{pendingTeachers.length > 1 ? 's' : ''}</span>
+                      <span>{totalPendingApprovals} Pending Approval{totalPendingApprovals > 1 ? 's' : ''}</span>
                     </button>
                   )}
                 </div>
@@ -405,8 +567,8 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                 </div>
               </div>
 
-              {/* Right Side: Parents & Teachers Login + Copy Link & Share */}
-              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
+              {/* Right Side: Parents & Teachers Login + Copy Link, Share & Switch Account */}
+              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
                 <div className="flex items-center gap-1.5 sm:gap-2 bg-[#F2F8F4] px-2.5 py-1.5 rounded-xl border border-emerald-200/70">
                   <div className="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
                     <Share2 className="w-3.5 h-3.5" />
@@ -439,6 +601,16 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                     </button>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={handleSwitchAccount}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap border border-slate-200 transition cursor-pointer"
+                  title="Switch Account or Start New Session"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Switch Account</span>
+                </button>
               </div>
             </div>
           </div>
@@ -572,12 +744,12 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                   <DollarSign className="w-4 h-4 text-emerald-600" />
                 </div>
                 <div className="text-2xl sm:text-3xl font-black text-emerald-700 mt-1">
-                  {totalFeeDemand > 0 ? `${liveCollectionRate}%` : '100%'}
+                  {totalFeeDemand > 0 ? `${liveCollectionRate}%` : '0%'}
                 </div>
                 <div className="text-[10px] sm:text-[11px] text-emerald-600 font-semibold mt-1">
                   {totalFeeDemand > 0
                     ? `₹ ${totalFeeCollected.toLocaleString('en-IN')} of ₹ ${totalFeeDemand.toLocaleString('en-IN')}`
-                    : 'No active dues'}
+                    : 'No fee demands issued yet'}
                 </div>
               </div>
 
@@ -754,21 +926,21 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
           <div className="mt-4 sm:mt-6 bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">Pending Usthad Registrations</h3>
+                <h3 className="text-lg font-bold text-slate-900">Pending Usthad & Student Approvals</h3>
                 <p className="text-xs text-slate-500">
-                  Usthads who submitted their details and class assignments through the Single Join Link.
+                  Review and approve incoming registrations from Usthads and Students submitted via the Join Link.
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold text-xs">
-                {pendingTeachers.length} Pending
+                {totalPendingApprovals} Pending
               </span>
             </div>
 
             {pendingTeachers.length === 0 ? (
-              <div className="p-10 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-                <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto mb-2" />
-                <h4 className="font-bold text-slate-700">All Usthad Approvals Cleared</h4>
-                <p className="text-xs text-slate-500 mt-1">There are no pending Usthad registration requests at this time.</p>
+              <div className="p-6 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-1.5" />
+                <h4 className="font-bold text-slate-700 text-sm">All Usthad Approvals Cleared</h4>
+                <p className="text-xs text-slate-500 mt-0.5">No pending Usthad registration requests at this time.</p>
               </div>
             ) : (
               <div className="space-y-4">
@@ -777,7 +949,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-mono text-[10px] font-bold">
-                          REGISTRATION REQUEST
+                          USTHAD REQUEST
                         </span>
                         <span className="text-xs text-slate-400">
                           {new Date(tch.created_at || Date.now()).toLocaleDateString()}
@@ -803,7 +975,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         onClick={() => approveUsthad(tch.id)}
-                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm transition"
+                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm transition cursor-pointer"
                       >
                         <Check className="w-4 h-4 text-[#22C55E]" />
                         <span>Approve & Activate</span>
@@ -811,7 +983,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
 
                       <button
                         onClick={() => rejectUsthad(tch.id)}
-                        className="flex items-center gap-1 px-3 py-2 rounded-xl bg-red-100 hover:bg-red-200 text-red-700 font-semibold text-xs transition"
+                        className="flex items-center gap-1 px-3 py-2 rounded-xl bg-red-100 hover:bg-red-200 text-red-700 font-semibold text-xs transition cursor-pointer"
                       >
                         <XCircle className="w-4 h-4" />
                         <span>Reject</span>
@@ -821,6 +993,74 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                 ))}
               </div>
             )}
+
+            {/* Pending Student Enrollment Requests */}
+            <div className="mt-8 pt-6 border-t border-slate-100">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h4 className="text-base font-bold text-slate-900">Pending Student Enrollments ({pendingStudents.length})</h4>
+                  <p className="text-xs text-slate-500">
+                    Students awaiting Usthad or Sadar approval before entering their portal.
+                  </p>
+                </div>
+              </div>
+
+              {pendingStudents.length === 0 ? (
+                <div className="p-6 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                  <GraduationCap className="w-8 h-8 text-emerald-500 mx-auto mb-1.5" />
+                  <h4 className="font-bold text-slate-700 text-sm">All Student Requests Cleared</h4>
+                  <p className="text-xs text-slate-500 mt-0.5">No pending student enrollments right now.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {pendingStudents.map((st) => (
+                    <div key={st.id} className="p-4 rounded-2xl border border-blue-200 bg-blue-50/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-mono text-[10px] font-bold">
+                            STUDENT REQUEST
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-white border border-blue-200 text-slate-800 font-bold text-[10px]">
+                            {st.class_name} {st.division && st.division !== 'None' ? `Div ${st.division}` : ''} • Roll #{st.roll_number}
+                          </span>
+                        </div>
+                        <h4 className="text-sm font-bold text-slate-900 mt-1">{st.name} <span className="text-xs font-normal text-slate-500">({st.gender})</span></h4>
+                        <p className="text-xs text-slate-600">
+                          Parent: <strong className="text-slate-800">{st.parent_name || 'N/A'}</strong> | Phone: <strong className="text-slate-800">{st.phone}</strong>
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          onClick={() => approveStudent(st.id)}
+                          className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm transition cursor-pointer"
+                        >
+                          <Check className="w-4 h-4 text-[#22C55E]" />
+                          <span>Accept & Enroll</span>
+                        </button>
+                        <button
+                          onClick={() => rejectStudent(st.id)}
+                          className="flex items-center gap-1 px-3 py-2 rounded-xl bg-red-100 hover:bg-red-200 text-red-700 font-semibold text-xs transition cursor-pointer"
+                        >
+                          <XCircle className="w-4 h-4" />
+                          <span>Decline</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Approved Summary Strip */}
+            <div className="mt-6 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+              <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
+                Active Approved Usthads: {activeTeachers.length}
+              </span>
+              <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
+                Active Approved Students: {approvedStudents.length}
+              </span>
+            </div>
           </div>
         )}
 
@@ -849,12 +1089,24 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                     <div>
                       <div className="flex items-start justify-between">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#064E3B] flex items-center justify-center font-bold text-sm">
-                            {teacher.name?.charAt(0) || 'U'}
-                          </div>
+                          <Avatar
+                            src={teacher.photo_url}
+                            name={teacher.name}
+                            sizeClass="w-11 h-11"
+                            textClass="text-sm"
+                            onEditClick={() => handleOpenTeacherPhotoUpload(teacher)}
+                          />
                           <div>
                             <h4 className="font-bold text-slate-900 text-sm">{teacher.name}</h4>
                             <p className="text-[11px] text-slate-500">s/o {teacher.father_name}</p>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenTeacherPhotoUpload(teacher)}
+                              className="text-[10px] font-bold text-emerald-700 hover:text-emerald-900 inline-flex items-center gap-1 mt-0.5 cursor-pointer"
+                            >
+                              <Camera className="w-3 h-3" />
+                              <span>{teacher.photo_url ? 'Change Photo' : 'Upload Photo'}</span>
+                            </button>
                           </div>
                         </div>
                         <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-bold border border-emerald-200">
@@ -948,7 +1200,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                     </div>
                   </div>
 
-                  {/* Student Stats Badges */}
+                  {/* Student Stats Badges & Direct Admission */}
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-800 font-bold text-xs border border-slate-200">
                       Total: {sortedSelectedClassStudents.length} Students
@@ -959,84 +1211,177 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                     <span className="px-3 py-1 rounded-full bg-pink-50 text-pink-800 font-bold text-xs border border-pink-200">
                       {selectedGirls.length} Girls
                     </span>
+                    <button
+                      type="button"
+                      onClick={handleOpenAddStudentModal}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-2xs transition cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 text-[#22C55E]" />
+                      <span>+ Add Student</span>
+                    </button>
                   </div>
                 </div>
 
-                <div className="mt-3 py-1.5 text-[11px] text-slate-500">
+                {/* Search & Gender Filters */}
+                <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-[#F8FAF9] p-3 rounded-2xl border border-[#E2ECE6]">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Search by student name, roll #, parent or phone..."
+                      value={studentSearchQuery}
+                      onChange={(e) => setStudentSearchQuery(e.target.value)}
+                      className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-[#10B981]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {[
+                      { id: 'all', label: `All (${sortedSelectedClassStudents.length})` },
+                      { id: 'boy', label: `Boys (${selectedBoys.length})` },
+                      { id: 'girl', label: `Girls (${selectedGirls.length})` }
+                    ].map(tab => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setStudentGenderFilter(tab.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                          studentGenderFilter === tab.id
+                            ? 'bg-[#064E3B] text-white border-[#064E3B]'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-2 py-1 text-[11px] text-slate-500">
                   Showing class roster strictly sorted by <strong>Boys first (Roll 1, 2...)</strong> followed by <strong>Girls (Roll 1, 2...)</strong>.
                 </div>
 
                 {/* Class Student Table */}
-                {sortedSelectedClassStudents.length === 0 ? (
-                  <div className="p-10 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200 mt-4">
-                    <GraduationCap className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                    <h4 className="font-bold text-slate-700">No Students in {selectedClassItem.full_label}</h4>
-                    <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                      No approved students are enrolled in this class and division yet. New students can register using the Universal Join Link and select {selectedClassItem.full_label}.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto mt-4">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
-                          <th className="py-3 px-4">Roll #</th>
-                          <th className="py-3 px-4">Gender</th>
-                          <th className="py-3 px-4">Student Name</th>
-                          <th className="py-3 px-4">Class & Div</th>
-                          <th className="py-3 px-4">Parent Name</th>
-                          <th className="py-3 px-4">Phone</th>
-                          <th className="py-3 px-4">Assigned Usthad</th>
-                          <th className="py-3 px-4 text-right">Student Portal</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {sortedSelectedClassStudents.map((st) => {
-                          const isBoy = (st.gender || '').toLowerCase() === 'boy';
-                          const assignedUsthad = teachers.find(t => t.id === st.usthad_id);
+                {(() => {
+                  const filteredRoster = sortedSelectedClassStudents.filter(st => {
+                    if (studentGenderFilter !== 'all' && (st.gender || '').toLowerCase() !== studentGenderFilter) return false;
+                    if (studentSearchQuery.trim()) {
+                      const q = studentSearchQuery.toLowerCase();
+                      return (
+                        (st.name || '').toLowerCase().includes(q) ||
+                        (st.roll_number || '').toString().includes(q) ||
+                        (st.parent_name || '').toLowerCase().includes(q) ||
+                        (st.phone || '').includes(q)
+                      );
+                    }
+                    return true;
+                  });
 
-                          return (
-                            <tr key={st.id} className="hover:bg-slate-50/60">
-                              <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                                #{st.roll_number}
-                              </td>
-                              <td className="py-3 px-4">
-                                <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                                  isBoy ? 'bg-blue-100 text-blue-800' : 'bg-pink-100 text-pink-800'
-                                }`}>
-                                  {st.gender}
-                                </span>
-                              </td>
-                              <td className="py-3 px-4 font-bold text-slate-900">
-                                {st.name}
-                              </td>
-                              <td className="py-3 px-4 font-medium text-slate-700">
-                                {st.class_name} {st.division && st.division !== 'None' ? `Div ${st.division}` : ''}
-                              </td>
-                              <td className="py-3 px-4 text-slate-600">{st.parent_name || 'N/A'}</td>
-                              <td className="py-3 px-4 font-mono text-slate-600">{st.phone}</td>
-                              <td className="py-3 px-4 text-emerald-900 font-medium">
-                                {assignedUsthad?.name || selectedClassItem.usthads.join(', ')}
-                              </td>
-                              <td className="py-3 px-4 text-right">
-                                <button
-                                  onClick={() => onNavigate({
-                                    view: 'student',
-                                    madrasaCode: madrasa.code,
-                                    studentId: st.id
-                                  })}
-                                  className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-emerald-900 font-bold text-xs transition"
-                                >
-                                  Open Portal
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                  if (filteredRoster.length === 0) {
+                    return (
+                      <div className="p-10 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200 mt-4">
+                        <GraduationCap className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                        <h4 className="font-bold text-slate-700">No Matching Students in {selectedClassItem.full_label}</h4>
+                        <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                          {sortedSelectedClassStudents.length === 0
+                            ? `No approved students are enrolled in ${selectedClassItem.full_label} yet. Click "+ Add Student" or share the Join Link.`
+                            : 'Adjust your search query or gender filter.'}
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="overflow-x-auto mt-3">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
+                            <th className="py-3 px-3">Roll #</th>
+                            <th className="py-3 px-3">Student</th>
+                            <th className="py-3 px-3">Gender</th>
+                            <th className="py-3 px-3">Parent & Contact</th>
+                            <th className="py-3 px-3">Assigned Usthad</th>
+                            <th className="py-3 px-3 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {filteredRoster.map((st) => {
+                            const isBoy = (st.gender || '').toLowerCase() === 'boy';
+                            const assignedUsthad = teachers.find(t => t.id === st.usthad_id);
+                            const digitsPhone = (st.phone || '').replace(/\D/g, '');
+                            const waPhone = digitsPhone.length === 10 ? `91${digitsPhone}` : digitsPhone;
+
+                            return (
+                              <tr key={st.id} className="hover:bg-slate-50/60">
+                                <td className="py-3 px-3 font-mono font-bold text-slate-900">
+                                  #{st.roll_number}
+                                </td>
+                                <td className="py-3 px-3">
+                                  <div className="flex items-center gap-2.5">
+                                    <Avatar src={st.photo_url} name={st.name} sizeClass="w-8 h-8" textClass="text-xs" />
+                                    <div>
+                                      <div className="font-bold text-slate-900">{st.name}</div>
+                                      <div className="text-[10px] text-slate-500">
+                                        {st.class_name} {st.division && st.division !== 'None' ? `Div ${st.division}` : ''}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="py-3 px-3">
+                                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                    isBoy ? 'bg-blue-100 text-blue-800' : 'bg-pink-100 text-pink-800'
+                                  }`}>
+                                    {st.gender}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-3">
+                                  <div className="font-medium text-slate-800">{st.parent_name || 'N/A'}</div>
+                                  <div className="flex items-center gap-1.5 mt-1">
+                                    <span className="font-mono text-[11px] text-slate-600">{st.phone}</span>
+                                    {digitsPhone && (
+                                      <>
+                                        <a
+                                          href={`tel:${digitsPhone}`}
+                                          className="p-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
+                                          title="Call Parent"
+                                        >
+                                          <Phone className="w-3 h-3" />
+                                        </a>
+                                        <a
+                                          href={`https://api.whatsapp.com/send?phone=${waPhone}`}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="p-1 rounded-md bg-green-50 hover:bg-green-100 text-green-700 border border-green-200"
+                                          title="WhatsApp Parent"
+                                        >
+                                          <MessageCircle className="w-3 h-3" />
+                                        </a>
+                                      </>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-3 text-emerald-900 font-medium">
+                                  {assignedUsthad?.name || selectedClassItem.usthads.join(', ')}
+                                </td>
+                                <td className="py-3 px-3 text-right">
+                                  <button
+                                    onClick={() => onNavigate({
+                                      view: 'student',
+                                      madrasaCode: madrasa.code,
+                                      studentId: st.id
+                                    })}
+                                    className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-emerald-900 font-bold text-xs transition cursor-pointer"
+                                  >
+                                    Open Portal
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()}
               </div>
             ) : (
               /* SUBVIEW B: CARD GRID OF ONLY ASSIGNED CLASSES & DIVISIONS */
@@ -1050,10 +1395,20 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                       Select any class card to open its dedicated window. Only classes assigned to Usthads in this madrasa are displayed.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 font-bold text-xs border border-emerald-200">
                       {approvedStudents.length} Enrolled Students
                     </span>
+                    {assignedClassesList.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleOpenAddStudentModal}
+                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm transition cursor-pointer"
+                      >
+                        <UserPlus className="w-3.5 h-3.5 text-[#22C55E]" />
+                        <span>+ Add Student</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1464,6 +1819,15 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                                         <span>Paid ({payment.paid_at || 'Term'})</span>
                                       </span>
                                       <button
+                                        type="button"
+                                        onClick={() => setReceiptModalData({ fee, student: st, payment })}
+                                        className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[10px] font-bold flex items-center gap-1 cursor-pointer border border-slate-200"
+                                        title="View Printable Receipt"
+                                      >
+                                        <Receipt className="w-3 h-3" />
+                                        <span>Receipt</span>
+                                      </button>
+                                      <button
                                         onClick={() => updateFeePayment(fee.id, st.id, { status: 'Pending', marked_by: 'Sadar Usthad' })}
                                         className="text-[10px] text-slate-400 hover:text-amber-600 underline ml-1 cursor-pointer"
                                         title="Click to reset to Pending"
@@ -1473,9 +1837,15 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                                     </div>
                                   ) : (
                                     <div className="flex items-center gap-2 ml-2">
-                                      <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold border border-amber-200">
-                                        Pending
-                                      </span>
+                                      {isFeeOverdue(fee) ? (
+                                        <span className="px-2 py-0.5 rounded-md bg-red-100 text-red-800 text-[10px] font-bold border border-red-200">
+                                          Overdue
+                                        </span>
+                                      ) : (
+                                        <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold border border-amber-200">
+                                          Pending
+                                        </span>
+                                      )}
                                       <button
                                         onClick={() => updateFeePayment(fee.id, st.id, {
                                           status: 'Paid',
@@ -1504,104 +1874,310 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
         )}
 
         {/* ========================================================================= */}
-        {/* VIEW 6: ATTENDANCE (Dedicated View from Home) */}
+        {/* VIEW 6: ATTENDANCE ANALYTICS (Dedicated View from Home) */}
         {/* ========================================================================= */}
         {activeModule === 'attendance' && (
-          <div className="mt-4 sm:mt-6 bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm">
-            <h3 className="text-lg font-bold text-slate-900 mb-1">Madrasa Attendance Records</h3>
-            <p className="text-xs text-slate-500 mb-6">Real-time attendance logs synchronized from class Usthads.</p>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-100">
-                <span className="text-xs font-bold text-emerald-800">Total Present Today</span>
-                <div className="text-2xl font-black text-[#064E3B] mt-1">{presentCount} Students</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-red-50 border border-red-100">
-                <span className="text-xs font-bold text-red-800">Total Absent Today</span>
-                <div className="text-2xl font-black text-red-700 mt-1">
-                  {todayAttendance.length - presentCount} Students
-                </div>
-              </div>
-              <div className="p-4 rounded-2xl bg-blue-50 border border-blue-100">
-                <span className="text-xs font-bold text-blue-800">Recorded Rate</span>
-                <div className="text-2xl font-black text-blue-900 mt-1">{attendanceRate}%</div>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
-                    <th className="py-2.5 px-4">Date</th>
-                    <th className="py-2.5 px-4">Student</th>
-                    <th className="py-2.5 px-4">Class</th>
-                    <th className="py-2.5 px-4">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {attendance.filter(a => a.madrasa_code === madrasa.code).slice(0, 15).map(att => {
-                    const st = students.find(s => s.id === att.student_id);
-                    return (
-                      <tr key={att.id}>
-                        <td className="py-2.5 px-4 font-mono text-slate-600">{att.date}</td>
-                        <td className="py-2.5 px-4 font-bold text-slate-900">{st?.name || att.student_id}</td>
-                        <td className="py-2.5 px-4 text-slate-600">{att.class_name} {att.division}</td>
-                        <td className="py-2.5 px-4">
-                          <span className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${
-                            att.status === 'Present' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
-                          }`}>
-                            {att.status}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <AdminAttendanceView
+            madrasa={madrasa}
+            attendance={attendance}
+            students={madrasaStudents}
+            assignedClassesList={assignedClassesList}
+          />
         )}
 
         {/* ========================================================================= */}
-        {/* OTHER DEDICATED MODULES: Check-in, Exams, Notices, Reports, Config, Ibadah */}
+        {/* VIEW 7: TEACHER CHECK-IN / CHECK-OUT LOGS */}
         {/* ========================================================================= */}
-        {['checkin', 'exams', 'notifications', 'reports', 'settings', 'ibadah'].includes(activeModule) && (
-          <div className="mt-4 sm:mt-6 bg-white rounded-3xl p-6 sm:p-10 border border-[#E2ECE6] shadow-sm text-center">
-            <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-[#064E3B] flex items-center justify-center mx-auto mb-4 border border-emerald-100">
-              {activeModule === 'checkin' && <UserCheck className="w-8 h-8" />}
-              {activeModule === 'exams' && <Award className="w-8 h-8" />}
-              {activeModule === 'notifications' && <Bell className="w-8 h-8" />}
-              {activeModule === 'reports' && <BookOpen className="w-8 h-8" />}
-              {activeModule === 'settings' && <Settings className="w-8 h-8" />}
-              {activeModule === 'ibadah' && <Heart className="w-8 h-8 text-rose-600" />}
-            </div>
-            <h3 className="text-xl font-bold text-slate-900 capitalize">
-              {activeModule === 'checkin'
-                ? 'Teacher Check-in & Biometrics'
-                : activeModule === 'settings'
-                ? 'Madrasa Configuration & Rules'
-                : activeModule === 'ibadah'
-                ? 'Ibadah & Daily Spiritual Tracking'
-                : `${activeModule} Management`}
-            </h3>
-            <p className="text-xs text-slate-500 max-w-lg mx-auto mt-2 leading-relaxed">
-              Dedicated management console for {madrasa.name}. All records and updates sync continuously with Google Cloud Firestore in real time.
-            </p>
+        {activeModule === 'checkin' && (
+          <AdminCheckInView
+            madrasa={madrasa}
+            activeTeachers={activeTeachers}
+            teacherCheckIns={teacherCheckIns}
+          />
+        )}
 
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        {/* ========================================================================= */}
+        {/* VIEW 8: EXAMS MANAGEMENT, MARK CARDS & RANK POSTERS */}
+        {/* ========================================================================= */}
+        {activeModule === 'exams' && (
+          <AdminExamsView
+            madrasa={madrasa}
+            assignedClassesList={assignedClassesList}
+            approvedStudents={approvedStudents}
+            exams={exams}
+            createExam={createExam}
+            updateExamMarks={updateExamMarks}
+            updateExamStatus={updateExamStatus}
+            deleteExam={deleteExam}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* VIEW 9: IBADAH & OVERALL BEST STUDENT RANKINGS */}
+        {/* ========================================================================= */}
+        {activeModule === 'ibadah' && (
+          <AdminIbadahRankingView
+            madrasa={madrasa}
+            assignedClassesList={assignedClassesList}
+            approvedStudents={approvedStudents}
+            ibadahRecords={ibadahRecords}
+            attendance={attendance}
+            homework={homework}
+            exams={exams}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* VIEW 10: INSTITUTIONAL REPORTS & EXPORTS */}
+        {/* ========================================================================= */}
+        {activeModule === 'reports' && (
+          <AdminReportsView
+            madrasa={madrasa}
+            activeTeachers={activeTeachers}
+            pendingTeachers={pendingTeachers}
+            approvedStudents={approvedStudents}
+            pendingStudents={pendingStudents}
+            attendance={attendance}
+            homework={homework}
+            ibadahRecords={ibadahRecords}
+            teacherCheckIns={teacherCheckIns}
+            showToast={showToast}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* VIEW 11: NOTICES & CIRCULARS BROADCAST */}
+        {/* ========================================================================= */}
+        {activeModule === 'notifications' && (
+          <AdminNoticesView
+            madrasa={madrasa}
+            assignedClassesList={assignedClassesList}
+            announcements={announcements}
+            addAnnouncement={addAnnouncement}
+            deleteAnnouncement={deleteAnnouncement}
+          />
+        )}
+
+        {/* ========================================================================= */}
+        {/* VIEW 12: MADRASA CONFIGURATION (ZERO PASSWORD FIELDS) */}
+        {/* ========================================================================= */}
+        {activeModule === 'settings' && (
+          <AdminConfigView
+            madrasa={madrasa}
+            updateMadrasa={updateMadrasa}
+          />
+        )}
+      </div>
+
+      {/* Hidden File Input for Usthad Photo Cropper */}
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleTeacherPhotoFileChange}
+      />
+
+      {/* Interactive 1:1 Face Photo Cropper Modal */}
+      <ImageCropperModal
+        isOpen={Boolean(cropImageFile)}
+        imageFile={cropImageFile}
+        title={cropTargetTeacher ? `Update Photo: ${cropTargetTeacher.name}` : 'Crop Profile Photo'}
+        onClose={() => {
+          setCropImageFile(null);
+          setCropTargetTeacher(null);
+        }}
+        onSave={handleSaveTeacherPhotoCrop}
+      />
+
+      {/* Direct Student Admission Modal */}
+      {showAddStudentModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-[#064E3B] flex items-center justify-center">
+                  <UserPlus className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-slate-900 text-sm">Add & Enroll Student</h3>
+                  <p className="text-[11px] text-slate-500">Direct approved admission by Sadar Usthad</p>
+                </div>
+              </div>
               <button
-                onClick={() => {
-                  setActiveModule('home');
-                  setSelectedClassKey(null);
-                }}
-                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition"
+                type="button"
+                onClick={() => setShowAddStudentModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
               >
-                Return to Home
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateDirectStudentSubmit} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Student Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={newStudentForm.name}
+                  onChange={(e) => setNewStudentForm(prev => ({ ...prev, name: e.target.value }))}
+                  placeholder="e.g. Muhammad Sinan"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-900 outline-none focus:ring-2 focus:ring-[#10B981]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Gender *</label>
+                  <select
+                    value={newStudentForm.gender}
+                    onChange={(e) => setNewStudentForm(prev => ({ ...prev, gender: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 outline-none"
+                  >
+                    <option value="Boy">Boy</option>
+                    <option value="Girl">Girl</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Roll Number *</label>
+                  <input
+                    type="text"
+                    required
+                    value={newStudentForm.roll_number}
+                    onChange={(e) => setNewStudentForm(prev => ({ ...prev, roll_number: e.target.value }))}
+                    placeholder="e.g. 1"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#10B981]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Class & Division *</label>
+                <select
+                  required
+                  value={newStudentForm.class_key}
+                  onChange={(e) => setNewStudentForm(prev => ({ ...prev, class_key: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 outline-none"
+                >
+                  {assignedClassesList.map(c => (
+                    <option key={c.key} value={c.key}>{c.full_label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Parent / Guardian</label>
+                  <input
+                    type="text"
+                    value={newStudentForm.parent_name}
+                    onChange={(e) => setNewStudentForm(prev => ({ ...prev, parent_name: e.target.value }))}
+                    placeholder="Father / Guardian name"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-900 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={newStudentForm.phone}
+                    onChange={(e) => setNewStudentForm(prev => ({ ...prev, phone: e.target.value }))}
+                    placeholder="10-digit WhatsApp #"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-900 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddStudentModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white text-xs font-bold shadow-sm cursor-pointer"
+                >
+                  Enroll Student
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Printable Fee Receipt Modal */}
+      {receiptModalData && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h4 className="font-black text-slate-900 text-base">Official Fee Receipt</h4>
+                <p className="text-[11px] text-slate-500">{madrasa.name} ({madrasa.code})</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReceiptModalData(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-[#F8FAF9] p-4 rounded-2xl border border-[#E2ECE6] space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Student Name:</span>
+                <strong className="text-slate-900">{receiptModalData.student.name}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Class & Roll #:</span>
+                <strong className="text-slate-900">
+                  {receiptModalData.student.class_name} {receiptModalData.student.division !== 'None' ? receiptModalData.student.division : ''} • #{receiptModalData.student.roll_number}
+                </strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Fee Title:</span>
+                <strong className="text-slate-900">{receiptModalData.fee.title}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Paid Date:</span>
+                <strong className="text-slate-900">{receiptModalData.payment.paid_at || 'Recorded'}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Verified By:</span>
+                <strong className="text-emerald-800">{receiptModalData.payment.marked_by || 'Sadar Usthad'}</strong>
+              </div>
+              <div className="pt-2 border-t border-slate-200 flex justify-between items-center text-sm">
+                <span className="font-bold text-slate-700">Amount Paid:</span>
+                <span className="font-black text-[#064E3B] text-base">
+                  ₹ {Number(receiptModalData.fee.amount).toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-4 py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print Receipt</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setReceiptModalData(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Close
               </button>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* FEE CREATION MODAL */}
@@ -1642,7 +2218,20 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Fee Schedule Type *
+                  </label>
+                  <select
+                    value={feeType}
+                    onChange={(e) => setFeeType(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#10B981]"
+                  >
+                    <option value="one_time">One-Time Fee</option>
+                    <option value="recurring">Recurring (Monthly)</option>
+                  </select>
+                </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Amount (₹) *
@@ -1657,17 +2246,34 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#10B981]"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Due Date
-                  </label>
-                  <input
-                    type="date"
-                    value={feeDueDate}
-                    onChange={(e) => setFeeDueDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-900 outline-none focus:ring-2 focus:ring-[#10B981]"
-                  />
-                </div>
+                {feeType === 'recurring' ? (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Monthly Due Day
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="28"
+                      value={recurringDay}
+                      onChange={(e) => setRecurringDay(e.target.value)}
+                      placeholder="1 - 28"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#10B981]"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Due Date
+                    </label>
+                    <input
+                      type="date"
+                      value={feeDueDate}
+                      onChange={(e) => setFeeDueDate(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-900 outline-none focus:ring-2 focus:ring-[#10B981]"
+                    />
+                  </div>
+                )}
               </div>
 
               <div>

@@ -244,7 +244,7 @@ export function DataProvider({ children }) {
       const collectionsToClean = [
         'students', 'teachers', 'attendance', 'homework',
         'leave_requests', 'ibadah_records', 'fees',
-        'teacher_checkins', 'diary_entries', 'exams'
+        'teacher_checkins', 'diary_entries', 'exams', 'announcements'
       ];
       for (const colName of collectionsToClean) {
         const snap = await getDocs(collection(db, colName));
@@ -339,17 +339,20 @@ export function DataProvider({ children }) {
         })
       ) || (data.usthad_id ? teachers.find(t => t.id === data.usthad_id) : null);
 
+      const isAutoApprove = !!data.autoApprove;
+      const { autoApprove: _ignoredAuto, ...cleanData } = data;
       const studentData = {
-        ...data,
+        ...cleanData,
         roll_number: Number(data.roll_number) || 1,
         usthad_id: assignedTeacher ? assignedTeacher.id : (data.usthad_id || null),
-        approvalStatus: 'Pending Usthad Approval',
-        status: 'Pending',
+        approvalStatus: isAutoApprove ? 'Approved' : 'Pending Usthad Approval',
+        status: isAutoApprove ? 'Active' : 'Pending',
+        ...(isAutoApprove ? { approved_at: new Date().toISOString() } : {}),
         created_at: new Date().toISOString()
       };
 
       const docRef = await addDoc(collection(db, 'students'), studentData);
-      showToast('Student registered! Sent to Class Usthad for approval.');
+      showToast(isAutoApprove ? 'Student admitted and enrolled in class!' : 'Student registered! Sent to Class Usthad for approval.');
       return { success: true, id: docRef.id, assignedTeacher };
     } catch (err) {
       showToast(`Student registration failed: ${err.message}`, 'error');
@@ -691,10 +694,51 @@ export function DataProvider({ children }) {
     }
   };
 
+  const updateExamStatus = async (examId, workflowStatus) => {
+    try {
+      await updateDoc(doc(db, 'exams', examId), {
+        workflow_status: workflowStatus,
+        published: workflowStatus === 'Published',
+        updated_at: new Date().toISOString()
+      });
+      showToast(`Exam status updated to "${workflowStatus}".`);
+      return { success: true };
+    } catch (err) {
+      showToast(err.message, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
   const deleteExam = async (examId) => {
     try {
       await deleteDoc(doc(db, 'exams', examId));
       showToast('Assessment removed.');
+      return { success: true };
+    } catch (err) {
+      showToast(err.message, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  // 12. Notifications & Broadcast Announcements
+  const addAnnouncement = async (data) => {
+    try {
+      const docRef = await addDoc(collection(db, 'announcements'), {
+        ...data,
+        created_at: new Date().toISOString()
+      });
+      showToast('Notice published successfully!');
+      return { success: true, id: docRef.id };
+    } catch (err) {
+      showToast(`Failed sending notice: ${err.message}`, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  const deleteAnnouncement = async (id) => {
+    try {
+      await deleteDoc(doc(db, 'announcements', id));
+      showToast('Notice removed.');
       return { success: true };
     } catch (err) {
       showToast(err.message, 'error');
@@ -795,7 +839,10 @@ export function DataProvider({ children }) {
         deleteDiaryEntry,
         createExam,
         updateExamMarks,
+        updateExamStatus,
         deleteExam,
+        addAnnouncement,
+        deleteAnnouncement,
         createFee,
         updateFeePayment,
         deleteFee

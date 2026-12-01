@@ -152,7 +152,42 @@ function AppContent() {
   };
 
   const handleAdminLoginSuccess = (madrasa) => {
-    const updated = { ...authenticatedAdmins, [madrasa.code]: true };
+    const codeUpper = (madrasa.code || '').trim().toUpperCase();
+    const updated = { ...authenticatedAdmins, [madrasa.code]: true, [codeUpper]: true };
+    setAuthenticatedAdmins(updated);
+    try {
+      sessionStorage.setItem('smart_room_admins', JSON.stringify(updated));
+      localStorage.setItem(ADMIN_PERSIST_KEY, JSON.stringify(updated));
+
+      // Also save Sadar Usthad profile into "Welcome back" device sessions list
+      const profilesKey = `smart_room_sessions_${codeUpper}`;
+      const sessionKey = `smart_room_session_${codeUpper}`;
+      const existingRaw = localStorage.getItem(profilesKey);
+      const existing = existingRaw ? JSON.parse(existingRaw) : [];
+      const list = Array.isArray(existing) ? existing : [];
+      const sadarEntry = {
+        role: 'sadar',
+        madrasaCode: codeUpper,
+        recordId: codeUpper,
+        name: madrasa.sadar_name || 'Sadar Usthad',
+        madrasaName: madrasa.name || `Madrasa ${codeUpper}`,
+        phone: madrasa.phone || '',
+        updatedAt: new Date().toISOString()
+      };
+      const filtered = list.filter(p => !(p && p.role === 'sadar'));
+      localStorage.setItem(profilesKey, JSON.stringify([sadarEntry, ...filtered]));
+      localStorage.setItem(sessionKey, JSON.stringify(sadarEntry));
+      localStorage.setItem('smart_room_user_session', JSON.stringify(sadarEntry));
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleClearAdminSession = (code) => {
+    const codeUpper = (code || '').trim().toUpperCase();
+    const updated = { ...authenticatedAdmins };
+    delete updated[code];
+    delete updated[codeUpper];
     setAuthenticatedAdmins(updated);
     try {
       sessionStorage.setItem('smart_room_admins', JSON.stringify(updated));
@@ -222,6 +257,7 @@ function AppContent() {
         <JoinLandingPage
           madrasaCode={routeState.madrasa}
           initialRoleWindow={routeState.roleWindow}
+          onClearAdminSession={handleClearAdminSession}
           onNavigate={navigateTo}
         />
       );

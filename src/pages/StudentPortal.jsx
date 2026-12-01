@@ -467,7 +467,7 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
 
   const isBoy = (student.gender || '').toLowerCase() === 'boy';
 
-  const navTabs = [
+  const allNavTabs = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'ibadah', label: 'Ibadah', icon: Award },
     { id: 'attendance', label: 'Attendance', icon: CheckCircle2 },
@@ -478,6 +478,8 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
     { id: 'leave', label: 'Leave', icon: Send },
     { id: 'ranking', label: 'Ranking', icon: Trophy }
   ];
+  const portalVisibility = madrasa?.portal_modules || {};
+  const navTabs = allNavTabs.filter(t => t.id === 'home' || portalVisibility[t.id] !== false);
 
   // Calendar grid helper
   const renderCalendarDays = () => {

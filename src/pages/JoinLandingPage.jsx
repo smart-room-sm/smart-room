@@ -30,7 +30,7 @@ function nameTokensMatch(name1, name2) {
   return words1.some(w1 => words2.some(w2 => w1.includes(w2) || w2.includes(w1)));
 }
 
-export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavigate }) {
+export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClearAdminSession, onNavigate }) {
   const {
     madrasas,
     teachers,
@@ -60,7 +60,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavi
       const raw = localStorage.getItem(sessionKey) || localStorage.getItem('smart_room_user_session');
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (parsed && (parsed.role === 'usthad' || parsed.role === 'student')) {
+      if (parsed && (parsed.role === 'usthad' || parsed.role === 'student' || parsed.role === 'sadar')) {
         const sessMad = (parsed.madrasaCode || '').trim().toUpperCase();
         if (!sessMad || sessMad === currMadrasaUpper) {
           return parsed;
@@ -79,7 +79,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavi
       if (rawList) {
         const parsed = JSON.parse(rawList);
         if (Array.isArray(parsed)) {
-          list = parsed.filter(item => item && (item.role === 'usthad' || item.role === 'student'));
+          list = parsed.filter(item => item && (item.role === 'usthad' || item.role === 'student' || item.role === 'sadar'));
         }
       }
       // Migrate single stored active session if list is empty
@@ -179,6 +179,10 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavi
         clearPersistedSession();
       }
 
+      if (profileToRemove.role === 'sadar' && onClearAdminSession) {
+        onClearAdminSession(madrasaCode);
+      }
+
       if (updated.length === 0) {
         setShowNewSessionChooser(false);
         setScreenMode('role_chooser');
@@ -240,6 +244,9 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavi
   // Resolve a saved profile against live Firestore records
   const resolveSavedProfileRecord = (profile) => {
     if (!profile) return null;
+    if (profile.role === 'sadar') {
+      return madrasas.find(m => (m.code || '').trim().toUpperCase() === currMadrasaUpper) || null;
+    }
     const normPhone = normalizePhone(profile.phone);
     if (profile.role === 'usthad') {
       return teachers.find(t => {
@@ -264,6 +271,18 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavi
 
   // Handle clicking a saved profile card on the "Welcome back" screen
   const handleSelectSavedProfile = (profile) => {
+    if (profile.role === 'sadar') {
+      const liveMadrasa = resolveSavedProfileRecord(profile);
+      persistSession('sadar', {
+        id: currMadrasaUpper,
+        name: liveMadrasa?.sadar_name || profile.name,
+        phone: liveMadrasa?.phone || profile.phone
+      }, true);
+      setIsAutoNavigating(true);
+      onNavigate({ view: 'madrasa_admin', madrasaCode: madrasaCode });
+      return;
+    }
+
     const liveRecord = resolveSavedProfileRecord(profile);
     const targetRecord = liveRecord || {
       id: profile.recordId,
@@ -319,7 +338,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavi
 
   // Prune any saved profiles that were removed in Firestore once collections load
   useEffect(() => {
-    if (!dataLoaded?.teachers || !dataLoaded?.students) return;
+    if (!dataLoaded?.madrasas || !dataLoaded?.teachers || !dataLoaded?.students) return;
     const current = readSavedProfilesFromStorage();
     if (current.length === 0) return;
 
@@ -331,12 +350,24 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavi
         setScreenMode('role_chooser');
       }
     }
-  }, [dataLoaded, teachers, students, currMadrasaUpper]);
+  }, [dataLoaded, madrasas, teachers, students, currMadrasaUpper]);
 
   // Check active saved session for immediate auto-entry (skipping join/already-joined screens)
   useEffect(() => {
     const session = getStoredActiveSession();
     if (!session) return;
+
+    if (session.role === 'sadar') {
+      if (dataLoaded && !dataLoaded.madrasas) return;
+      const matchedMadrasa = resolveSavedProfileRecord(session);
+      if (matchedMadrasa) {
+        setIsAutoNavigating(true);
+        onNavigate({ view: 'madrasa_admin', madrasaCode: madrasaCode });
+      } else {
+        clearPersistedSession();
+      }
+      return;
+    }
 
     if (session.role === 'usthad') {
       if (dataLoaded && !dataLoaded.teachers) return;
@@ -793,19 +824,30 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavi
                 <div className="space-y-2.5">
                   {savedProfiles.map((profile, idx) => {
                     const liveRecord = resolveSavedProfileRecord(profile);
-                    const isSynced = profile.role === 'usthad' ? !!dataLoaded?.teachers : !!dataLoaded?.students;
-                    const isApproved = liveRecord
-                      ? (liveRecord.approvalStatus === 'Approved' || liveRecord.status === 'Active')
-                      : null;
-                    const displayName = liveRecord?.name || profile.name;
+                    const isSadar = profile.role === 'sadar';
                     const isUsthad = profile.role === 'usthad';
-                    const detailsText = isUsthad
-                      ? (liveRecord?.classes?.length > 0
-                          ? liveRecord.classes.map(c => `${c.class_name}${c.division && c.division !== 'None' ? ` Div ${c.division}` : ''}`).join(', ')
-                          : 'Faculty Portal')
-                      : (liveRecord
-                          ? `${liveRecord.class_name || ''} ${liveRecord.division && liveRecord.division !== 'None' ? `Div ${liveRecord.division}` : ''} • Roll #${liveRecord.roll_number || ''}`
-                          : 'Student Portal');
+                    const isSynced = isSadar
+                      ? !!dataLoaded?.madrasas
+                      : isUsthad
+                        ? !!dataLoaded?.teachers
+                        : !!dataLoaded?.students;
+                    const isApproved = isSadar
+                      ? !!liveRecord
+                      : liveRecord
+                        ? (liveRecord.approvalStatus === 'Approved' || liveRecord.status === 'Active')
+                        : null;
+                    const displayName = isSadar
+                      ? (liveRecord?.sadar_name || profile.name || 'Sadar Usthad')
+                      : (liveRecord?.name || profile.name);
+                    const detailsText = isSadar
+                      ? `${liveRecord?.name || profile.madrasaName || currMadrasaUpper} • Admin Portal`
+                      : isUsthad
+                        ? (liveRecord?.classes?.length > 0
+                            ? liveRecord.classes.map(c => `${c.class_name}${c.division && c.division !== 'None' ? ` Div ${c.division}` : ''}`).join(', ')
+                            : 'Faculty Portal')
+                        : (liveRecord
+                            ? `${liveRecord.class_name || ''} ${liveRecord.division && liveRecord.division !== 'None' ? `Div ${liveRecord.division}` : ''} • Roll #${liveRecord.roll_number || ''}`
+                            : 'Student Portal');
 
                     return (
                       <div
@@ -827,7 +869,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavi
                             name={displayName}
                             sizeClass="w-11 h-11"
                             textClass="text-base"
-                            bgClass={isUsthad ? 'bg-[#064E3B] text-[#22C55E]' : 'bg-[#10B981] text-white'}
+                            bgClass={isSadar ? 'bg-amber-500 text-slate-950' : isUsthad ? 'bg-[#064E3B] text-[#22C55E]' : 'bg-[#10B981] text-white'}
                           />
 
                           <div className="min-w-0">
@@ -836,13 +878,17 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavi
                                 {displayName}
                               </span>
                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
-                                isUsthad ? 'bg-[#064E3B]/10 text-[#064E3B]' : 'bg-blue-100 text-blue-800'
+                                isSadar
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : isUsthad
+                                    ? 'bg-[#064E3B]/10 text-[#064E3B]'
+                                    : 'bg-blue-100 text-blue-800'
                               }`}>
-                                {isUsthad ? 'Usthad' : 'Student'}
+                                {isSadar ? 'Sadar Usthad' : isUsthad ? 'Usthad' : 'Student'}
                               </span>
                               {isSynced && isApproved === true && (
                                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                                  Approved
+                                  {isSadar ? 'Verified' : 'Approved'}
                                 </span>
                               )}
                               {isSynced && isApproved === false && (
