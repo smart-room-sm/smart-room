@@ -524,65 +524,94 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
       {/* Sleek Fixed / Sticky Top Header Section */}
       <div className="sticky top-14 sm:top-16 z-30 bg-[#F8FAF9]/95 backdrop-blur-md border-b border-[#E2ECE6]/80 shadow-2xs py-2 sm:py-2.5">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-2">
-          {/* Compact Madrasa Header with Universal Link moved Upward */}
-          <div className="bg-white rounded-2xl p-3 sm:p-3.5 shadow-2xs border border-[#E2ECE6]">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3">
-              {/* Left Side: Badges + Madrasa Name + Sadar Usthad Info */}
+          {/* Compact Madrasa Header with Universal Link & Switch Account on Right */}
+          <div className="bg-white rounded-2xl p-2.5 sm:p-3.5 shadow-2xs border border-[#E2ECE6]">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4">
+              {/* Left Side (Expanded Width): Code + District Badges, Wide Madrasa Name, Close Usthad & Phone */}
               <div className="min-w-0 flex-1">
-                {/* Badges + Pending Approval Badge */}
-                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-[#064E3B] font-mono text-[11px] font-black border border-emerald-200">
-                    {madrasa.code}
-                  </span>
-                  <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200">
-                    District: <strong className="text-slate-800">{madrasa.district}</strong>
-                  </span>
-                  <span className="text-[11px] px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
-                    Sadar Usthad Portal
-                  </span>
-                  {totalPendingApprovals > 0 && (
-                    <button
-                      onClick={() => {
-                        setActiveModule('approvals');
-                        setSelectedClassKey(null);
-                      }}
-                      className="px-2 py-0.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold animate-pulse flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                    >
-                      <Clock className="w-3 h-3" />
-                      <span>{totalPendingApprovals} Pending Approval{totalPendingApprovals > 1 ? 's' : ''}</span>
-                    </button>
-                  )}
+                {/* Compact Badges + Pending Approval Badge */}
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-[#064E3B] font-mono text-[11px] font-black border border-emerald-200">
+                      {madrasa.code}
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200">
+                      District: <strong className="text-slate-800">{madrasa.district}</strong>
+                    </span>
+                    {totalPendingApprovals > 0 && (
+                      <button
+                        onClick={() => {
+                          setActiveModule('approvals');
+                          setSelectedClassKey(null);
+                        }}
+                        className="px-2 py-0.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold animate-pulse flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                      >
+                        <Clock className="w-3 h-3" />
+                        <span>{totalPendingApprovals} Pending Approval{totalPendingApprovals > 1 ? 's' : ''}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Mobile-only Switch Account button aligned top-right */}
+                  <button
+                    type="button"
+                    onClick={handleSwitchAccount}
+                    className="md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] whitespace-nowrap border border-slate-200 transition cursor-pointer"
+                    title="Switch Account or Start New Session"
+                  >
+                    <LogOut className="w-3 h-3 text-slate-600" />
+                    <span>Switch Account</span>
+                  </button>
                 </div>
 
-                {/* Madrasa Name & Sadar Contact */}
-                <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                  <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight leading-snug">
-                    {madrasa.name}
-                  </h1>
-                  <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span>Sadar Usthad: <strong className="text-slate-800">{madrasa.sadar_name}</strong></span>
-                    <span className="hidden sm:inline text-slate-300">•</span>
-                    <span>Contact Phone: <strong className="text-slate-700">{madrasa.phone}</strong></span>
-                  </p>
-                </div>
+                {/* Wide Madrasa Name + Close Usthad Name & Phone */}
+                <h1 className="mt-1 text-base sm:text-lg font-black text-slate-900 tracking-tight leading-tight">
+                  {madrasa.name}
+                </h1>
+                <p className="mt-0.5 text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0 leading-snug">
+                  <span>Sadar Usthad: <strong className="text-slate-800">{madrasa.sadar_name}</strong></span>
+                  <span className="text-slate-300">•</span>
+                  <span>Contact Phone: <strong className="text-slate-700">{madrasa.phone}</strong></span>
+                </p>
               </div>
 
-              {/* Right Side: Parents & Teachers Login + Copy Link, Share & Switch Account */}
-              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
-                <div className="flex items-center gap-1.5 sm:gap-2 bg-[#F2F8F4] px-2.5 py-1.5 rounded-xl border border-emerald-200/70">
-                  <div className="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
-                    <Share2 className="w-3.5 h-3.5" />
-                  </div>
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-1.5">
-                    <span className="font-extrabold text-slate-900 text-xs leading-none">
-                      Parents & Teachers Login
-                    </span>
-                    <span className="hidden sm:inline-block text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200">
+              {/* Right Side: Switch Account on Top + Two-Row Parents & Teachers Login & Action Buttons Below */}
+              <div className="flex flex-col items-stretch md:items-end gap-1.5 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
+                {/* Top Right (Desktop/Tablet): Switch Account */}
+                <button
+                  type="button"
+                  onClick={handleSwitchAccount}
+                  className="hidden md:inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap border border-slate-200 transition cursor-pointer self-end"
+                  title="Switch Account or Start New Session"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Switch Account</span>
+                </button>
+
+                {/* Two-Row Share / Login Card */}
+                <div className="bg-[#F2F8F4] px-2.5 py-1.5 rounded-xl border border-emerald-200/70 flex flex-col gap-1.5">
+                  {/* Row 1: Parents & Teachers Login Label/Link */}
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate({ view: 'join', madrasaCode: madrasa.code, isJoin: true })}
+                      className="inline-flex items-center gap-1.5 text-left group cursor-pointer"
+                      title="Open Parents & Teachers Universal Login Page"
+                    >
+                      <span className="w-4 h-4 rounded-md bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                        <Share2 className="w-2.5 h-2.5" />
+                      </span>
+                      <span className="font-extrabold text-slate-900 group-hover:text-emerald-800 text-[11px] sm:text-xs leading-none">
+                        Parents & Teachers Login
+                      </span>
+                    </button>
+                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200 leading-none">
                       Universal Link
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 ml-1">
+                  {/* Row 2: Two Buttons Side by Side — Copy Link & Share */}
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
                       onClick={handleCopyJoinLink}
                       className="flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs whitespace-nowrap border border-slate-200 transition shadow-2xs cursor-pointer"
@@ -601,16 +630,6 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                     </button>
                   </div>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={handleSwitchAccount}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs whitespace-nowrap border border-slate-200 transition cursor-pointer"
-                  title="Switch Account or Start New Session"
-                >
-                  <LogOut className="w-3.5 h-3.5 text-slate-600" />
-                  <span>Switch Account</span>
-                </button>
               </div>
             </div>
           </div>
