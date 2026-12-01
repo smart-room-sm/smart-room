@@ -10,6 +10,7 @@ import {
   onSnapshot,
   getDocs
 } from '../lib/firebase';
+import { computeDailyIbadahMetrics } from '../utils/analytics';
 
 const DataContext = createContext(null);
 
@@ -23,6 +24,9 @@ export function DataProvider({ children }) {
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [fees, setFees] = useState([]);
+  const [teacherCheckIns, setTeacherCheckIns] = useState([]);
+  const [diaryEntries, setDiaryEntries] = useState([]);
+  const [exams, setExams] = useState([]);
 
   const [dataLoaded, setDataLoaded] = useState({
     madrasas: false,
@@ -152,6 +156,36 @@ export function DataProvider({ children }) {
           })
         );
 
+        // 10. Teacher Check-Ins / Check-Outs
+        unsubs.push(
+          onSnapshot(collection(db, 'teacher_checkins'), (snapshot) => {
+            const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            setTeacherCheckIns(list);
+          }, (err) => {
+            console.error('Firestore teacher_checkins listener error:', err);
+          })
+        );
+
+        // 11. Class Diary Entries
+        unsubs.push(
+          onSnapshot(collection(db, 'diary_entries'), (snapshot) => {
+            const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            setDiaryEntries(list);
+          }, (err) => {
+            console.error('Firestore diary_entries listener error:', err);
+          })
+        );
+
+        // 12. Exams & Class Tests
+        unsubs.push(
+          onSnapshot(collection(db, 'exams'), (snapshot) => {
+            const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            setExams(list);
+          }, (err) => {
+            console.error('Firestore exams listener error:', err);
+          })
+        );
+
         setLoading(false);
       } catch (e) {
         console.error('Error setting up firestore listeners:', e);
@@ -206,8 +240,12 @@ export function DataProvider({ children }) {
       // 1. Delete madrasa document
       await deleteDoc(doc(db, 'madrasas', targetId));
 
-      // 2. Cascade delete all associated students, teachers, attendance, homework, leave_requests, ibadah_records
-      const collectionsToClean = ['students', 'teachers', 'attendance', 'homework', 'leave_requests', 'ibadah_records'];
+      // 2. Cascade delete all associated records
+      const collectionsToClean = [
+        'students', 'teachers', 'attendance', 'homework',
+        'leave_requests', 'ibadah_records', 'fees',
+        'teacher_checkins', 'diary_entries', 'exams'
+      ];
       for (const colName of collectionsToClean) {
         const snap = await getDocs(collection(db, colName));
         for (const docSnap of snap.docs) {
@@ -362,27 +400,32 @@ export function DataProvider({ children }) {
   // 4. Attendance
   const markAttendance = async (records) => {
     try {
-      // records is array of { student_id, madrasa_code, class_name, division, date, status }
+      // records is array of { student_id, madrasa_code, class_name, division, date, status, is_late, arrival_time, note }
       for (const rec of records) {
-        // Check if record exists for this student on this date
-        const existing = attendance.find(a => 
-          a.student_id === rec.student_id && 
+        const existing = attendance.find(a =>
+          a.student_id === rec.student_id &&
           a.date === rec.date
         );
 
+        const payload = {
+          status: rec.status,
+          is_late: !!rec.is_late || rec.status === 'Late',
+          arrival_time: rec.arrival_time || '',
+          note: rec.note || '',
+          updated_at: new Date().toISOString()
+        };
+
         if (existing) {
-          await updateDoc(doc(db, 'attendance', existing.id), {
-            status: rec.status,
-            updated_at: new Date().toISOString()
-          });
+          await updateDoc(doc(db, 'attendance', existing.id), payload);
         } else {
           await addDoc(collection(db, 'attendance'), {
             ...rec,
+            ...payload,
             created_at: new Date().toISOString()
           });
         }
       }
-      showToast('Attendance recorded and synchronized in real time!');
+      showToast('Attendance saved and synchronized in real time!');
       return { success: true };
     } catch (err) {
       showToast(`Attendance save error: ${err.message}`, 'error');
@@ -393,27 +436,21 @@ export function DataProvider({ children }) {
   // 5. Ibadah
   const recordIbadah = async (record) => {
     try {
-      // Check existing
-      const existing = ibadahRecords.find(ib => 
-        ib.student_id === record.student_id && 
+      const existing = ibadahRecords.find(ib =>
+        ib.student_id === record.student_id &&
         ib.date === record.date
       );
 
-      // calculate score / completion
-      let prayerCount = 0;
-      if (record.fajr) prayerCount++;
-      if (record.dhuhr) prayerCount++;
-      if (record.asr) prayerCount++;
-      if (record.maghrib) prayerCount++;
-      if (record.isha) prayerCount++;
-
-      const completionRate = Math.round((prayerCount / 5) * 100);
-      const score = Math.min(100, (prayerCount * 18) + (record.quran_pages ? Number(record.quran_pages) * 2 : 0) + (record.azkar ? 10 : 0));
+      const metrics = computeDailyIbadahMetrics(record);
 
       const payload = {
         ...record,
-        completion_rate: completionRate,
-        score,
+        quran_pages: metrics.quranPages,
+        swalath_count: metrics.swalathCount,
+        book_reading_count: metrics.bookReadingCount,
+        prayers_completed: metrics.prayersCount,
+        completion_rate: metrics.completionRate,
+        score: metrics.score,
         updated_at: new Date().toISOString()
       };
 
@@ -425,7 +462,7 @@ export function DataProvider({ children }) {
           created_at: new Date().toISOString()
         });
       }
-      showToast('Ibadah report updated successfully!');
+      showToast('Ibadah report saved to Firestore!');
       return { success: true };
     } catch (err) {
       showToast(`Ibadah save error: ${err.message}`, 'error');
@@ -433,11 +470,12 @@ export function DataProvider({ children }) {
     }
   };
 
-  // 6. Homework
+  // 6. Homework & Evaluation
   const addHomework = async (data) => {
     try {
       await addDoc(collection(db, 'homework'), {
         ...data,
+        submissions: data.submissions || {},
         status: 'Active',
         created_at: new Date().toISOString()
       });
@@ -445,6 +483,22 @@ export function DataProvider({ children }) {
       return { success: true };
     } catch (err) {
       showToast(err.message, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  const updateHomeworkEvaluation = async (homeworkId, studentId, evalData) => {
+    try {
+      await updateDoc(doc(db, 'homework', homeworkId), {
+        [`submissions.${studentId}`]: {
+          ...evalData,
+          updated_at: new Date().toISOString()
+        }
+      });
+      showToast(`Homework status updated to "${evalData.status}"!`);
+      return { success: true };
+    } catch (err) {
+      showToast(`Homework update error: ${err.message}`, 'error');
       return { success: false, error: err.message };
     }
   };
@@ -465,13 +519,182 @@ export function DataProvider({ children }) {
     }
   };
 
-  const updateLeaveStatus = async (id, status) => {
+  const updateLeaveStatus = async (id, status, teacherRemark = '', reviewedBy = '') => {
     try {
       await updateDoc(doc(db, 'leave_requests', id), {
         status,
+        teacher_remark: teacherRemark || '',
+        reviewed_by: reviewedBy || '',
+        reviewed_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
       });
       showToast(`Leave request ${status.toLowerCase()}.`);
+      return { success: true };
+    } catch (err) {
+      showToast(err.message, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  // 8. Profile Photos
+  const updateTeacherPhoto = async (teacherId, photoBase64) => {
+    try {
+      await updateDoc(doc(db, 'teachers', teacherId), {
+        photo_url: photoBase64,
+        updated_at: new Date().toISOString()
+      });
+      showToast('Usthad profile photo updated!');
+      return { success: true };
+    } catch (err) {
+      showToast(`Failed saving photo: ${err.message}`, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  const updateStudentPhoto = async (studentId, photoBase64) => {
+    try {
+      await updateDoc(doc(db, 'students', studentId), {
+        photo_url: photoBase64,
+        updated_at: new Date().toISOString()
+      });
+      showToast('Student profile photo updated!');
+      return { success: true };
+    } catch (err) {
+      showToast(`Failed saving photo: ${err.message}`, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  // 9. Teacher Check-In / Check-Out Sessions
+  const recordTeacherCheckInOut = async ({ teacher_id, teacher_name, madrasa_code, date, type }) => {
+    try {
+      const targetDate = date || new Date().toISOString().split('T')[0];
+      const nowIso = new Date().toISOString();
+      const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      const existing = teacherCheckIns.find(
+        c => c.teacher_id === teacher_id && c.date === targetDate
+      );
+
+      if (type === 'check_in') {
+        if (existing) {
+          const prevSessions = Array.isArray(existing.sessions) ? existing.sessions : [];
+          const nextSessions = [...prevSessions, { check_in: nowTime, check_in_iso: nowIso, check_out: null }];
+          await updateDoc(doc(db, 'teacher_checkins', existing.id), {
+            status: 'Checked In',
+            last_check_in: nowTime,
+            sessions: nextSessions,
+            updated_at: nowIso
+          });
+        } else {
+          await addDoc(collection(db, 'teacher_checkins'), {
+            teacher_id,
+            teacher_name,
+            madrasa_code,
+            date: targetDate,
+            status: 'Checked In',
+            first_check_in: nowTime,
+            last_check_in: nowTime,
+            sessions: [{ check_in: nowTime, check_in_iso: nowIso, check_out: null }],
+            created_at: nowIso,
+            updated_at: nowIso
+          });
+        }
+        showToast(`Checked In at ${nowTime}!`);
+      } else {
+        if (existing) {
+          const prevSessions = Array.isArray(existing.sessions) ? [...existing.sessions] : [];
+          if (prevSessions.length > 0 && !prevSessions[prevSessions.length - 1].check_out) {
+            prevSessions[prevSessions.length - 1] = {
+              ...prevSessions[prevSessions.length - 1],
+              check_out: nowTime,
+              check_out_iso: nowIso
+            };
+          } else {
+            prevSessions.push({ check_in: existing.last_check_in || nowTime, check_out: nowTime, check_out_iso: nowIso });
+          }
+          await updateDoc(doc(db, 'teacher_checkins', existing.id), {
+            status: 'Checked Out',
+            last_check_out: nowTime,
+            sessions: prevSessions,
+            updated_at: nowIso
+          });
+        }
+        showToast(`Checked Out at ${nowTime}.`);
+      }
+      return { success: true };
+    } catch (err) {
+      showToast(`Check-In error: ${err.message}`, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  // 10. Class Diary Broadcast
+  const addDiaryEntry = async (data) => {
+    try {
+      await addDoc(collection(db, 'diary_entries'), {
+        ...data,
+        created_at: new Date().toISOString()
+      });
+      showToast(
+        data.target_type === 'students'
+          ? `Diary note sent to ${data.target_student_ids?.length || 0} student(s)!`
+          : 'Class Diary posted!'
+      );
+      return { success: true };
+    } catch (err) {
+      showToast(`Failed posting diary: ${err.message}`, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  const deleteDiaryEntry = async (id) => {
+    try {
+      await deleteDoc(doc(db, 'diary_entries', id));
+      showToast('Diary entry deleted.');
+      return { success: true };
+    } catch (err) {
+      showToast(err.message, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  // 11. Exams & Class Tests
+  const createExam = async (data) => {
+    try {
+      const docRef = await addDoc(collection(db, 'exams'), {
+        ...data,
+        marks: data.marks || {},
+        published: data.published !== false,
+        created_at: new Date().toISOString()
+      });
+      showToast(`${data.type === 'class_test' ? 'Class Test' : 'Exam'} "${data.title}" created!`);
+      return { success: true, id: docRef.id };
+    } catch (err) {
+      showToast(`Failed creating assessment: ${err.message}`, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  const updateExamMarks = async (examId, marksMap, extraUpdates = {}) => {
+    try {
+      await updateDoc(doc(db, 'exams', examId), {
+        marks: marksMap,
+        ...extraUpdates,
+        updated_at: new Date().toISOString()
+      });
+      showToast('Marks saved and synced to Student Portals!');
+      return { success: true };
+    } catch (err) {
+      showToast(`Failed saving marks: ${err.message}`, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  const deleteExam = async (examId) => {
+    try {
+      await deleteDoc(doc(db, 'exams', examId));
+      showToast('Assessment removed.');
       return { success: true };
     } catch (err) {
       showToast(err.message, 'error');
@@ -539,6 +762,9 @@ export function DataProvider({ children }) {
         leaveRequests,
         announcements,
         fees,
+        teacherCheckIns,
+        diaryEntries,
+        exams,
         loading,
         dataLoaded,
         syncStatus,
@@ -552,15 +778,24 @@ export function DataProvider({ children }) {
         approveUsthad,
         rejectUsthad,
         removeTeacher,
+        updateTeacherPhoto,
         registerStudent,
         approveStudent,
         rejectStudent,
         removeStudent,
+        updateStudentPhoto,
         markAttendance,
         recordIbadah,
         addHomework,
+        updateHomeworkEvaluation,
         submitLeaveRequest,
         updateLeaveStatus,
+        recordTeacherCheckInOut,
+        addDiaryEntry,
+        deleteDiaryEntry,
+        createExam,
+        updateExamMarks,
+        deleteExam,
         createFee,
         updateFeePayment,
         deleteFee

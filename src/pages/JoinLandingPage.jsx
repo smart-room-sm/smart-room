@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useData } from '../context/DataContext';
 import { BrandLogo } from '../components/BrandLogo';
+import Avatar from '../components/Avatar';
 import {
   UserCheck, GraduationCap, School, Plus, Trash2, CheckCircle2,
   Phone, ArrowRight, ArrowLeft, Sparkles, AlertCircle, Clock, Search, LogIn, RefreshCw, LogOut, X
@@ -121,6 +122,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavi
         recordId: record.id,
         name: record.name,
         phone: record.phone,
+        photo_url: record.photo_url || null,
         updatedAt: new Date().toISOString()
       };
 
@@ -820,11 +822,13 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavi
                         className="group p-3.5 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 hover:bg-emerald-50 hover:border-[#10B981] transition cursor-pointer flex items-center justify-between gap-3 shadow-2xs"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className={`w-11 h-11 rounded-2xl flex items-center justify-center font-black text-base shrink-0 shadow-xs ${
-                            isUsthad ? 'bg-[#064E3B] text-[#22C55E]' : 'bg-[#10B981] text-white'
-                          }`}>
-                            {(displayName || 'U').charAt(0).toUpperCase()}
-                          </div>
+                          <Avatar
+                            src={liveRecord?.photo_url || profile.photo_url}
+                            name={displayName}
+                            sizeClass="w-11 h-11"
+                            textClass="text-base"
+                            bgClass={isUsthad ? 'bg-[#064E3B] text-[#22C55E]' : 'bg-[#10B981] text-white'}
+                          />
 
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
