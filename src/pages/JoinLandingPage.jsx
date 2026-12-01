@@ -29,7 +29,7 @@ function nameTokensMatch(name1, name2) {
   return words1.some(w1 => words2.some(w2 => w1.includes(w2) || w2.includes(w1)));
 }
 
-export default function JoinLandingPage({ madrasaCode, onNavigate }) {
+export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onNavigate }) {
   const {
     madrasas,
     teachers,
@@ -99,9 +99,13 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
   const [savedProfiles, setSavedProfiles] = useState(() => readSavedProfilesFromStorage());
 
   // Determine initial screenMode:
-  // - If saved profiles exist (e.g., after clicking "Switch Account"), show 'welcome_back'
+  // - If initialRoleWindow ('usthad'|'student') is specified in URL, open that role window
+  // - Else if saved profiles exist (e.g., after clicking "Switch Account"), show 'welcome_back'
   // - On fresh devices with no saved sessions yet, show 'role_chooser' directly
   const [screenMode, setScreenMode] = useState(() => {
+    if (initialRoleWindow === 'usthad' || initialRoleWindow === 'student') {
+      return 'role_window';
+    }
     const existing = readSavedProfilesFromStorage();
     return existing.length > 0 ? 'welcome_back' : 'role_chooser';
   });
@@ -183,7 +187,9 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
   };
 
   // Active role choice: 'usthad' or 'student'
-  const [roleChoice, setRoleChoice] = useState('student');
+  const [roleChoice, setRoleChoice] = useState(() =>
+    initialRoleWindow === 'usthad' || initialRoleWindow === 'student' ? initialRoleWindow : 'student'
+  );
 
   // Sub-toggle for each role: 'new' (New Join) or 'already' (Already Joined)
   const [usthadMode, setUsthadMode] = useState('new'); // 'new' | 'already'
@@ -196,6 +202,20 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
   const [alreadyName, setAlreadyName] = useState('');
   const [alreadyPhone, setAlreadyPhone] = useState('');
   const [lookupResult, setLookupResult] = useState(null); // { type: 'usthad'|'student', status: 'approved'|'pending'|'not_found', record: ... }
+
+  // Return cleanly to Welcome Back (if saved profiles exist) or fresh Role Chooser
+  const returnToSessionHome = () => {
+    clearPersistedSession();
+    setSubmittedSuccess(null);
+    setLookupResult(null);
+    setAlreadyName('');
+    setAlreadyPhone('');
+    setShowNewSessionChooser(false);
+    setScreenMode(savedProfiles.length > 0 ? 'welcome_back' : 'role_chooser');
+    if (onNavigate) {
+      onNavigate({ view: 'join', madrasaCode, isJoin: true, roleWindow: null });
+    }
+  };
 
   // Open a specific role window cleanly
   const openRoleWindow = (role, mode = 'new') => {
@@ -210,6 +230,9 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
     setAlreadyPhone('');
     setShowNewSessionChooser(false);
     setScreenMode('role_window');
+    if (onNavigate) {
+      onNavigate({ view: 'join', madrasaCode, isJoin: true, roleWindow: role });
+    }
   };
 
   // Resolve a saved profile against live Firestore records
@@ -280,12 +303,17 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
     }
   };
 
-  // Sync savedProfiles state when madrasaCode changes
+  // Sync savedProfiles and screenMode when madrasaCode or initialRoleWindow changes
   useEffect(() => {
     const list = readSavedProfilesFromStorage();
     setSavedProfiles(list);
-    setScreenMode(list.length > 0 ? 'welcome_back' : 'role_chooser');
-  }, [currMadrasaUpper]);
+    if (initialRoleWindow === 'usthad' || initialRoleWindow === 'student') {
+      setRoleChoice(initialRoleWindow);
+      setScreenMode('role_window');
+    } else {
+      setScreenMode(list.length > 0 ? 'welcome_back' : 'role_chooser');
+    }
+  }, [currMadrasaUpper, initialRoleWindow]);
 
   // Prune any saved profiles that were removed in Firestore once collections load
   useEffect(() => {
@@ -725,12 +753,7 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
 
             <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
               <button
-                onClick={() => {
-                  clearPersistedSession();
-                  setSubmittedSuccess(null);
-                  setShowNewSessionChooser(false);
-                  setScreenMode(savedProfiles.length > 0 ? 'welcome_back' : 'role_chooser');
-                }}
+                onClick={returnToSessionHome}
                 className="px-6 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs hover:bg-slate-50 transition cursor-pointer"
               >
                 Submit Another Registration
@@ -968,14 +991,7 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                 <div className="flex items-center justify-between gap-2 pb-4 mb-4 border-b border-slate-100">
                   <button
                     type="button"
-                    onClick={() => {
-                      clearPersistedSession();
-                      setLookupResult(null);
-                      setAlreadyName('');
-                      setAlreadyPhone('');
-                      setShowNewSessionChooser(false);
-                      setScreenMode(savedProfiles.length > 0 ? 'welcome_back' : 'role_chooser');
-                    }}
+                    onClick={returnToSessionHome}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
@@ -1144,14 +1160,7 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                             <div className="pt-2">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  clearPersistedSession();
-                                  setLookupResult(null);
-                                  setAlreadyName('');
-                                  setAlreadyPhone('');
-                                  setShowNewSessionChooser(false);
-                                  setScreenMode(savedProfiles.length > 0 ? 'welcome_back' : 'role_chooser');
-                                }}
+                                onClick={returnToSessionHome}
                                 className="w-full py-2 px-3 rounded-xl border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
                               >
                                 <RefreshCw className="w-3.5 h-3.5 text-amber-700" />
@@ -1456,14 +1465,7 @@ export default function JoinLandingPage({ madrasaCode, onNavigate }) {
                             <div className="pt-2">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  clearPersistedSession();
-                                  setLookupResult(null);
-                                  setAlreadyName('');
-                                  setAlreadyPhone('');
-                                  setShowNewSessionChooser(false);
-                                  setScreenMode(savedProfiles.length > 0 ? 'welcome_back' : 'role_chooser');
-                                }}
+                                onClick={returnToSessionHome}
                                 className="w-full py-2 px-3 rounded-xl border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
                               >
                                 <RefreshCw className="w-3.5 h-3.5 text-amber-700" />

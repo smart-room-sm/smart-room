@@ -9,11 +9,19 @@ import JoinLandingPage from './pages/JoinLandingPage';
 import UsthadPortal from './pages/UsthadPortal';
 import StudentPortal from './pages/StudentPortal';
 import { RefreshCw } from 'lucide-react';
+import {
+  ADMIN_PERSIST_KEY,
+  buildRouteUrl,
+  savePwaContext,
+  clearPwaContext,
+  resolveFallbackPwaContext,
+  updateDynamicManifest
+} from './utils/pwaContext';
 
 function AppContent() {
   const { madrasas, teachers, students, toastMessage, showToast } = useData();
 
-  // Parse URL query parameters
+  // Parse URL query parameters, falling back to saved PWA / session context when launched at root `/`
   const getUrlParams = () => {
     const params = new URLSearchParams(window.location.search);
     const madrasa = params.get('madrasa') || null;
@@ -21,25 +29,77 @@ function AppContent() {
     const teacher = params.get('teacher') || null;
     const student = params.get('student') || null;
     const isJoinParam = params.get('join') === 'true';
+    const view = params.get('view') || null;
+    const roleWindow = params.get('role_window') || null;
+    const isSadarViewing = params.get('sadar_view') === 'true';
+
+    // Explicit Super Admin override
+    if (view === 'superadmin' || role === 'superadmin') {
+      return {
+        madrasa: null,
+        role: 'superadmin',
+        join: false,
+        teacher: null,
+        student: null,
+        view: 'superadmin',
+        roleWindow: null,
+        isSadarViewing: false
+      };
+    }
+
+    if (madrasa) {
+      const parsedRoute = {
+        madrasa,
+        role,
+        join: isJoinParam || (!!madrasa && !role && !teacher && !student),
+        teacher,
+        student,
+        view,
+        roleWindow,
+        isSadarViewing
+      };
+      savePwaContext(parsedRoute);
+      return parsedRoute;
+    }
+
+    // Root `/` without madrasa parameter: check saved PWA/portal/session context first
+    // so launching an installed PWA from any Madrasa/Portal NEVER lands on Super Admin.
+    const fallback = resolveFallbackPwaContext();
+    if (fallback && fallback.madrasa) {
+      if (fallback.url && window.location.search !== (fallback.url.includes('?') ? `?${fallback.url.split('?')[1]}` : '')) {
+        try {
+          window.history.replaceState({}, '', fallback.url);
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      savePwaContext(fallback);
+      return fallback;
+    }
 
     return {
-      madrasa,
-      role,
-      join: isJoinParam || (!!madrasa && !role && !teacher && !student),
-      teacher,
-      student,
-      view: params.get('view') || null,
-      isSadarViewing: params.get('sadar_view') === 'true'
+      madrasa: null,
+      role: null,
+      join: false,
+      teacher: null,
+      student: null,
+      view: null,
+      roleWindow: null,
+      isSadarViewing: false
     };
   };
 
-  const [routeState, setRouteState] = useState(getUrlParams());
+  const [routeState, setRouteState] = useState(getUrlParams);
 
-  // Madrasa Admin authenticated session: { [madrasaCode]: true }
+  // Madrasa Admin authenticated session: { [madrasaCode]: true } (persisted across PWA launches)
   const [authenticatedAdmins, setAuthenticatedAdmins] = useState(() => {
     try {
-      const stored = sessionStorage.getItem('smart_room_admins');
-      return stored ? JSON.parse(stored) : {};
+      const fromLocal = localStorage.getItem(ADMIN_PERSIST_KEY);
+      const fromSession = sessionStorage.getItem('smart_room_admins');
+      return {
+        ...(fromLocal ? JSON.parse(fromLocal) : {}),
+        ...(fromSession ? JSON.parse(fromSession) : {})
+      };
     } catch {
       return {};
     }
@@ -55,48 +115,40 @@ function AppContent() {
   }, []);
 
   // Update browser URL and state
-  const navigateTo = ({ view, madrasaCode, teacherId, studentId, isJoin, isSadarViewing }) => {
-    const params = new URLSearchParams();
-
+  const navigateTo = ({ view, madrasaCode, teacherId, studentId, isJoin, isSadarViewing, roleWindow }) => {
     if (view === 'superadmin') {
-      window.history.pushState({}, '', window.location.pathname);
-      setRouteState({
+      clearPwaContext();
+      const superRoute = {
         madrasa: null,
-        role: null,
+        role: 'superadmin',
         join: false,
         teacher: null,
         student: null,
         view: 'superadmin',
+        roleWindow: null,
         isSadarViewing: false
-      });
+      };
+      const newUrl = buildRouteUrl(superRoute);
+      window.history.pushState({}, '', newUrl);
+      setRouteState(superRoute);
       return;
     }
 
-    if (madrasaCode) params.set('madrasa', madrasaCode);
-
-    if (view === 'madrasa_admin') {
-      params.set('role', 'madrasa_admin');
-    } else if (isJoin || view === 'join') {
-      params.set('join', 'true');
-    } else if (teacherId || view === 'teacher') {
-      params.set('teacher', teacherId);
-      if (isSadarViewing) params.set('sadar_view', 'true');
-    } else if (studentId || view === 'student') {
-      params.set('student', studentId);
-    }
-
-    const newUrl = `${window.location.pathname}?${params.toString()}`;
-    window.history.pushState({}, '', newUrl);
-
-    setRouteState({
+    const nextRoute = {
       madrasa: madrasaCode || null,
       role: view === 'madrasa_admin' ? 'madrasa_admin' : null,
-      join: isJoin || view === 'join',
+      join: !!(isJoin || view === 'join'),
       teacher: teacherId || null,
       student: studentId || null,
       view: view || null,
+      roleWindow: roleWindow || null,
       isSadarViewing: !!isSadarViewing
-    });
+    };
+
+    const newUrl = buildRouteUrl(nextRoute);
+    window.history.pushState({}, '', newUrl);
+    savePwaContext(nextRoute);
+    setRouteState(nextRoute);
   };
 
   const handleAdminLoginSuccess = (madrasa) => {
@@ -104,6 +156,7 @@ function AppContent() {
     setAuthenticatedAdmins(updated);
     try {
       sessionStorage.setItem('smart_room_admins', JSON.stringify(updated));
+      localStorage.setItem(ADMIN_PERSIST_KEY, JSON.stringify(updated));
     } catch (e) {
       console.error(e);
     }
@@ -136,6 +189,31 @@ function AppContent() {
     currentRole = 'join';
   }
 
+  // Dynamically update PWA manifest & title + preserve launch context whenever route or entity updates
+  useEffect(() => {
+    if (routeState.madrasa && routeState.view !== 'superadmin' && routeState.role !== 'superadmin') {
+      savePwaContext(routeState);
+    }
+    updateDynamicManifest({
+      routeState,
+      activeMadrasa,
+      activeTeacher,
+      activeStudent
+    });
+  }, [
+    routeState.madrasa,
+    routeState.role,
+    routeState.join,
+    routeState.teacher,
+    routeState.student,
+    routeState.view,
+    routeState.roleWindow,
+    routeState.isSadarViewing,
+    activeMadrasa?.name,
+    activeTeacher?.name,
+    activeStudent?.name
+  ]);
+
   // Render view router
   const renderCurrentView = () => {
     // 1. Single Join Link Landing Page
@@ -143,6 +221,7 @@ function AppContent() {
       return (
         <JoinLandingPage
           madrasaCode={routeState.madrasa}
+          initialRoleWindow={routeState.roleWindow}
           onNavigate={navigateTo}
         />
       );

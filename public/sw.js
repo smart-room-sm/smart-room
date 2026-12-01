@@ -1,5 +1,5 @@
 // SMART ROOM Service Worker - Network-First for HTML/SPA
-const CACHE_NAME = 'smart-room-cache-v2';
+const CACHE_NAME = 'smart-room-cache-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -21,7 +21,12 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET' || event.request.url.includes('firestore.googleapis.com')) {
+  if (
+    event.request.method !== 'GET' ||
+    event.request.url.startsWith('blob:') ||
+    event.request.url.includes('/api/manifest') ||
+    event.request.url.includes('firestore.googleapis.com')
+  ) {
     return;
   }
 

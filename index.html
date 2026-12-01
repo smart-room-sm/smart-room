@@ -7,8 +7,67 @@
     <title>SMART ROOM - Madrasa Management System</title>
     <meta name="theme-color" content="#042F24" />
     <meta name="description" content="SMART ROOM: Multi-device Real-Time Cloud Madrasa Management System" />
-    <link rel="manifest" href="/manifest.json" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SMART ROOM" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link id="app-manifest" rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/logo-icon.jpg" />
+    <script>
+      (function () {
+        try {
+          var search = window.location.search || '';
+          var params = new URLSearchParams(search);
+          var hasMadrasa = !!params.get('madrasa');
+          var isExplicitSuperAdmin =
+            params.get('view') === 'superadmin' || params.get('role') === 'superadmin';
+          var startPath = '/';
+
+          if (hasMadrasa && !isExplicitSuperAdmin) {
+            startPath = window.location.pathname + search;
+          } else if (!isExplicitSuperAdmin) {
+            var rawCtx = localStorage.getItem('smart_room_pwa_context');
+            if (rawCtx) {
+              var parsed = JSON.parse(rawCtx);
+              if (parsed && parsed.url && parsed.madrasa) {
+                startPath = parsed.url;
+              }
+            }
+          }
+
+          if (startPath !== '/') {
+            var origin = window.location.origin;
+            var madrasaCode = (new URLSearchParams(startPath.split('?')[1] || '').get('madrasa') || '').toUpperCase();
+            var manifestLink = document.getElementById('app-manifest');
+            if (manifestLink) {
+              var isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+              if (!isLocal && window.location.protocol === 'https:' && navigator.onLine) {
+                manifestLink.setAttribute(
+                  'href',
+                  '/api/manifest?start_url=' + encodeURIComponent(startPath) + '&name=' + encodeURIComponent('SMART ROOM - ' + (madrasaCode || 'Portal')) + '&short_name=' + encodeURIComponent(madrasaCode || 'SMART ROOM')
+                );
+              } else {
+                var blob = new Blob([JSON.stringify({
+                  id: origin + startPath,
+                  name: 'SMART ROOM - ' + (madrasaCode || 'Madrasa Portal'),
+                  short_name: madrasaCode || 'SMART ROOM',
+                  start_url: origin + startPath,
+                  scope: origin + '/',
+                  display: 'standalone',
+                  background_color: '#071326',
+                  theme_color: '#042F24',
+                  icons: [
+                    { src: origin + '/logo-icon.jpg', sizes: '192x192', type: 'image/jpeg', purpose: 'any maskable' },
+                    { src: origin + '/logo-icon.jpg', sizes: '512x512', type: 'image/jpeg', purpose: 'any maskable' }
+                  ]
+                })], { type: 'application/manifest+json' });
+                manifestLink.setAttribute('href', URL.createObjectURL(blob));
+              }
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
     <!-- Google Font: Plus Jakarta Sans -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
