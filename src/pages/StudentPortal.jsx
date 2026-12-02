@@ -849,40 +849,6 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
                 </div>
               </div>
             </div>
-
-            {/* Quick Access Grid */}
-            <div className="bg-white rounded-3xl p-5 border border-[#E2ECE6] shadow-sm">
-              <h3 className="font-extrabold text-slate-900 text-sm mb-3">Quick Access</h3>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                {[
-                  { id: 'attendance', label: 'Attendance', sub: `${attendancePercentage}% rate`, icon: Calendar },
-                  { id: 'ibadah', label: 'Daily Ibadah', sub: 'Log & Save today', icon: Award },
-                  { id: 'homework', label: 'Homework', sub: `${classHomework.length} tasks`, icon: BookOpen },
-                  { id: 'fees', label: 'Fees & Receipts', sub: studentPendingDues > 0 ? `₹${studentPendingDues} due` : 'All Paid', icon: DollarSign },
-                  { id: 'exams', label: 'Exam Results', sub: `${publishedExams.length} published`, icon: Sparkles },
-                  { id: 'diary', label: 'Class Diary', sub: `${myDiaryEntries.length} notes`, icon: FileText },
-                  { id: 'leave', label: 'Apply Leave', sub: `${myLeaves.length} requests`, icon: Send },
-                  { id: 'ranking', label: 'Performance', sub: 'Class Ranking', icon: Trophy }
-                ].map(item => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => setActiveTab(item.id)}
-                      className="p-3.5 rounded-2xl bg-[#F2F8F4] hover:bg-emerald-100/60 border border-[#E2ECE6] text-left transition flex items-center gap-3 cursor-pointer"
-                    >
-                      <div className="w-9 h-9 rounded-xl bg-white border border-emerald-200 flex items-center justify-center text-[#064E3B] shrink-0">
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900 truncate">{item.label}</div>
-                        <div className="text-[10.5px] text-slate-500 truncate">{item.sub}</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
           </div>
         )}
 
