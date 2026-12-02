@@ -32,7 +32,8 @@ import {
   Calendar, BookOpen, Award, Check, Plus, Eye,
   ArrowLeft, Home, LogOut, AlertCircle, Trash2,
   DollarSign, Receipt, FileText, Trophy, Sparkles,
-  ChevronRight, ChevronDown, Printer, Download, Save, X, Send
+  ChevronRight, ChevronDown, Printer, Download, Save, X, Send,
+  Menu, Camera
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -104,8 +105,10 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
 
   // Main navigation sections
   const [activeSection, setActiveSectionState] = useState('home'); // 'home' | 'roster' | 'attendance' | 'ibadah' | 'homework' | 'leaves' | 'diary' | 'exams' | 'ranking' | 'fees' | 'checkin'
+  const [showMenuDrawer, setShowMenuDrawer] = useState(false);
   const [attProxyClassKey, setAttProxyClassKey] = useState(null); // null => own activeClass; string => substitute class key inside Attendance only
   const setActiveSection = (sectionId) => {
+    setShowMenuDrawer(false);
     if (sectionId !== 'attendance' && attProxyClassKey !== null) {
       setAttProxyClassKey(null);
     }
@@ -789,22 +792,28 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     );
   }
 
-  const navItems = [
+  const primaryNavItems = [
     { id: 'home', label: 'Home', icon: Home },
-    { id: 'roster', label: `Roster (${sortedStudents.length})`, icon: Users },
+    { id: 'roster', label: 'Roster', icon: Users },
     { id: 'attendance', label: 'Attendance', icon: CheckCircle2 },
     { id: 'ibadah', label: 'Ibadah', icon: Award },
-    { id: 'homework', label: 'Homework', icon: BookOpen },
-    { id: 'leaves', label: 'Leaves', icon: Calendar, badge: pendingLeavesCount },
-    { id: 'diary', label: 'Diary', icon: FileText },
-    { id: 'exams', label: 'Exams', icon: Sparkles },
-    { id: 'ranking', label: 'Ranking', icon: Trophy },
-    { id: 'fees', label: 'Fees', icon: DollarSign },
-    { id: 'checkin', label: 'Check-In', icon: Clock }
+    { id: 'menu', label: 'Menu', icon: Menu, badge: pendingLeavesCount }
   ];
 
+  const menuSectionItems = [
+    { id: 'homework', label: 'Homework', sub: 'Assign & evaluate tasks', icon: BookOpen },
+    { id: 'leaves', label: 'Leaves', sub: `${pendingLeavesCount} pending requests`, icon: Calendar, badge: pendingLeavesCount },
+    { id: 'diary', label: 'Diary', sub: 'Class & student notes', icon: FileText },
+    { id: 'exams', label: 'Exams', sub: 'Tests, marks & cards', icon: Sparkles },
+    { id: 'ranking', label: 'Ranking', sub: 'Overall & Ibadah ranks', icon: Trophy },
+    { id: 'fees', label: 'Fees', sub: `${classFeeRate}% class collected`, icon: DollarSign },
+    { id: 'checkin', label: 'Check-In', sub: isCheckedInNow ? 'Checked In now' : 'Check-in sessions log', icon: Clock }
+  ];
+
+  const secondarySectionIds = new Set(menuSectionItems.map(item => item.id));
+
   return (
-    <div className="min-h-screen bg-[#F8FAF9] pb-24">
+    <div className="min-h-screen bg-[#F8FAF9] pb-24 md:pb-10">
       <input
         ref={photoInputRef}
         type="file"
@@ -940,34 +949,49 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
               </div>
             </div>
 
-            {/* Desktop & Tablet Top Module Bar */}
-            <div className="hidden md:flex items-center gap-1 bg-black/20 p-1 rounded-xl border border-white/10 overflow-x-auto">
-              {navItems.map(item => {
+            {/* Desktop & Tablet 5-Item Navigation Bar (Directly below Usthad Profile Header, zero horizontal scroll) */}
+            <nav
+              aria-label="Class Usthad Navigation"
+              className="hidden md:grid grid-cols-5 gap-1.5 bg-black/25 p-1.5 rounded-2xl border border-white/10"
+            >
+              {primaryNavItems.map(item => {
                 const Icon = item.icon;
-                const active = activeSection === item.id;
+                const active =
+                  item.id === 'menu'
+                    ? showMenuDrawer || secondarySectionIds.has(activeSection)
+                    : !showMenuDrawer && activeSection === item.id;
                 return (
                   <button
                     key={item.id}
-                    onClick={() => setActiveSection(item.id)}
-                    className={`py-1.5 px-2.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    type="button"
+                    onClick={() => {
+                      if (item.id === 'menu') {
+                        setShowMenuDrawer(prev => !prev);
+                      } else {
+                        setActiveSection(item.id);
+                      }
+                    }}
+                    className={`w-full min-w-0 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
                       active
-                        ? 'bg-[#22C55E] text-[#071326] shadow-xs'
-                        : 'text-emerald-100/80 hover:bg-white/10 hover:text-white'
+                        ? 'bg-[#22C55E] text-[#071326] shadow-xs font-black'
+                        : 'text-emerald-100/85 hover:bg-white/10 hover:text-white'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{item.label}</span>
-                    {item.badge ? (
-                      <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
-                        active ? 'bg-[#071326] text-white' : 'bg-amber-400 text-slate-900'
-                      }`}>
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                    {item.badge > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-black leading-none shrink-0 ${
+                          active ? 'bg-[#071326] text-white' : 'bg-amber-400 text-slate-900'
+                        }`}
+                      >
                         {item.badge}
                       </span>
-                    ) : null}
+                    )}
                   </button>
                 );
               })}
-            </div>
+            </nav>
           </div>
         </div>
       </div>
@@ -1091,42 +1115,6 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                 >
                   Session History
                 </button>
-              </div>
-            </div>
-
-            {/* Quick Actions Grid */}
-            <div className="bg-white rounded-3xl p-5 border border-[#E2ECE6] shadow-sm">
-              <h3 className="font-extrabold text-slate-900 text-sm mb-3">Quick Actions</h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
-                {[
-                  { id: 'roster', label: 'Class Roster', sub: `${sortedStudents.length} Students`, icon: Users },
-                  { id: 'attendance', label: 'Take Attendance', sub: 'Status & Late time', icon: CheckCircle2 },
-                  { id: 'ibadah', label: 'Ibadah Reports', sub: `${ibadahSubmittedCount} logged today`, icon: Award },
-                  { id: 'homework', label: 'Homework', sub: 'Assign & Evaluate', icon: BookOpen },
-                  { id: 'leaves', label: 'Leave Queue', sub: `${pendingLeavesCount} pending`, icon: Calendar },
-                  { id: 'diary', label: 'Class Diary', sub: 'Class or Students', icon: FileText },
-                  { id: 'exams', label: 'Exams & Tests', sub: 'Marks & Cards', icon: Sparkles },
-                  { id: 'ranking', label: 'Class Ranking', sub: 'Overall & Ibadah', icon: Trophy },
-                  { id: 'fees', label: 'Class Fees', sub: `${classFeeRate}% collected`, icon: DollarSign },
-                  { id: 'checkin', label: 'Check-In Log', sub: 'Sessions history', icon: Clock }
-                ].map(item => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => setActiveSection(item.id)}
-                      className="p-3.5 rounded-2xl bg-[#F2F8F4] hover:bg-emerald-100/60 border border-[#E2ECE6] text-left transition flex items-center gap-3 cursor-pointer"
-                    >
-                      <div className="w-9 h-9 rounded-xl bg-white border border-emerald-200 flex items-center justify-center text-[#064E3B] shrink-0">
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900 truncate">{item.label}</div>
-                        <div className="text-[10.5px] text-slate-500 truncate">{item.sub}</div>
-                      </div>
-                    </button>
-                  );
-                })}
               </div>
             </div>
           </div>
@@ -2601,25 +2589,198 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
         }}
       />
 
-      {/* Mobile Fixed Bottom Navigation Bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-[#E2ECE6] px-2 py-1.5 shadow-2xl flex items-center justify-start gap-1 overflow-x-auto">
-        {navItems.map(item => {
-          const Icon = item.icon;
-          const active = activeSection === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setActiveSection(item.id)}
-              className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-bold shrink-0 cursor-pointer ${
-                active ? 'text-[#064E3B] bg-emerald-50' : 'text-slate-400'
-              }`}
-            >
-              <Icon className={`w-4 h-4 ${active ? 'text-[#10B981]' : ''}`} />
-              <span>{item.label.split(' ')[0]}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Menu Drawer Overlay (Secondary Sections + Usthad Profile Photo Crop & Switch Account) */}
+      {showMenuDrawer && (
+        <div
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 md:p-4"
+          onClick={() => setShowMenuDrawer(false)}
+        >
+          <div
+            role="dialog"
+            aria-label="Class Usthad Menu"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-lg rounded-t-3xl md:rounded-3xl shadow-2xl border border-[#E2ECE6] max-h-[88vh] overflow-y-auto pb-6 md:pb-5 animate-fade-in"
+          >
+            {/* Drawer Header */}
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white/95 backdrop-blur-xs z-10">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-[#064E3B] flex items-center justify-center">
+                  <Menu className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-900 text-sm sm:text-base">Usthad Menu</h3>
+                  <p className="text-[11px] text-slate-500">Academic modules, profile & account options</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Menu"
+                onClick={() => setShowMenuDrawer(false)}
+                className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5">
+              {/* Secondary Sections Grid */}
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+                  Academic & Portal Sections
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {menuSectionItems.map(item => {
+                    const Icon = item.icon;
+                    const isCurrent = activeSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveSection(item.id)}
+                        className={`p-3.5 rounded-2xl border text-left transition flex items-center justify-between gap-2.5 cursor-pointer ${
+                          isCurrent
+                            ? 'bg-emerald-50 border-[#10B981] ring-1 ring-[#10B981]'
+                            : 'bg-[#F8FAF9] hover:bg-emerald-50/70 border-[#E2ECE6]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                              isCurrent
+                                ? 'bg-[#064E3B] text-[#22C55E] border-[#064E3B]'
+                                : 'bg-white text-[#064E3B] border-emerald-200'
+                            }`}
+                          >
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-extrabold text-slate-900 text-xs sm:text-sm flex items-center gap-1.5">
+                              <span>{item.label}</span>
+                              {item.badge > 0 && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9px] font-black">
+                                  {item.badge}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate">{item.sub}</div>
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Usthad Profile & Session Options */}
+              <div className="p-4 rounded-2xl bg-[#F2F8F4] border border-[#E2ECE6] space-y-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Usthad Profile & Session
+                </div>
+
+                <div className="flex items-center justify-between gap-3 bg-white p-3 rounded-xl border border-emerald-100">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar
+                      src={currentUsthad.photo_url}
+                      name={currentUsthad.name}
+                      sizeClass="w-10 h-10"
+                      textClass="text-sm"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-slate-900 text-xs sm:text-sm truncate">{currentUsthad.name}</div>
+                      <div className="text-[11px] text-slate-500 truncate">
+                        {formatClassDivisionLabel(activeClass.class_name, activeClass.division)} • {madrasa?.name || madrasaCode}
+                      </div>
+                      <div className="text-[10.5px] text-slate-400 truncate">
+                        s/o {currentUsthad.father_name || 'N/A'} • {currentUsthad.phone || 'N/A'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenuDrawer(false);
+                      photoInputRef.current?.click();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border border-emerald-200 text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Photo</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('home')}
+                    className="py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Home className="w-3.5 h-3.5 text-[#064E3B]" />
+                    <span>Dashboard Home</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenuDrawer(false);
+                      handleSwitchAccount();
+                    }}
+                    className="py-2 px-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Switch Account</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Fixed 5-Item Bottom Navigation Bar (Zero Horizontal Scroll) */}
+      <nav
+        aria-label="Class Usthad Bottom Navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2ECE6] shadow-2xl"
+      >
+        <div className="max-w-xl mx-auto px-1.5 py-1.5 grid grid-cols-5 items-center">
+          {primaryNavItems.map(item => {
+            const Icon = item.icon;
+            const active =
+              item.id === 'menu'
+                ? showMenuDrawer || secondarySectionIds.has(activeSection)
+                : !showMenuDrawer && activeSection === item.id;
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (item.id === 'menu') {
+                    setShowMenuDrawer(prev => !prev);
+                  } else {
+                    setActiveSection(item.id);
+                  }
+                }}
+                className={`w-full min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-2xl transition cursor-pointer ${
+                  active ? 'text-[#064E3B] font-black' : 'text-slate-500 hover:text-slate-800 font-semibold'
+                }`}
+              >
+                <div className={`relative p-1 rounded-xl transition ${active ? 'bg-emerald-100 text-[#064E3B]' : 'bg-transparent'}`}>
+                  <Icon className="w-5 h-5 shrink-0" />
+                  {item.badge > 0 && (
+                    <span className="absolute -top-1 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[9px] font-black flex items-center justify-center leading-none">
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
+                <span className={`text-[10.5px] leading-tight truncate max-w-full ${active ? 'text-[#064E3B] font-extrabold' : 'text-slate-600'}`}>
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }
