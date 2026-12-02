@@ -13,7 +13,17 @@ let activeManifestBlobUrl = null;
 /**
  * Build a clean relative URL path + query string from route parameters.
  */
-export function buildRouteUrl({ madrasa, role, join, teacher, student, isSadarViewing, roleWindow, view }) {
+export function buildRouteUrl({ madrasa, role, join, teacher, student, isSadarViewing, roleWindow, view, fromSuperAdmin }) {
+  if (view === 'accounts') {
+    const params = new URLSearchParams();
+    params.set('view', 'accounts');
+    if (madrasa) params.set('madrasa', madrasa);
+    if (fromSuperAdmin) params.set('from', 'superadmin');
+    if (roleWindow === 'sadar' || roleWindow === 'usthad' || roleWindow === 'student') {
+      params.set('role_window', roleWindow);
+    }
+    return `/?${params.toString()}`;
+  }
   if (view === 'superadmin' || role === 'superadmin') {
     return '/?view=superadmin';
   }
@@ -33,7 +43,8 @@ export function buildRouteUrl({ madrasa, role, join, teacher, student, isSadarVi
     if (student) params.set('student', student);
   } else {
     params.set('join', 'true');
-    if (roleWindow === 'usthad' || roleWindow === 'student') {
+    if (fromSuperAdmin) params.set('from', 'superadmin');
+    if (roleWindow === 'sadar' || roleWindow === 'usthad' || roleWindow === 'student') {
       params.set('role_window', roleWindow);
     }
   }
@@ -45,7 +56,7 @@ export function buildRouteUrl({ madrasa, role, join, teacher, student, isSadarVi
  * Persist the active Madrasa / Portal / Role context to localStorage.
  */
 export function savePwaContext(route) {
-  if (!route || !route.madrasa || route.view === 'superadmin' || route.role === 'superadmin') {
+  if (!route || !route.madrasa || route.view === 'superadmin' || route.role === 'superadmin' || route.view === 'accounts') {
     return;
   }
 
@@ -135,7 +146,7 @@ export function resolveFallbackPwaContext() {
         const parsed = JSON.parse(val);
         const item = Array.isArray(parsed) ? parsed[0] : parsed;
         const code = item?.madrasaCode || key.replace(/^smart_room_sessions?_/, '');
-        if (code && code.length >= 2) {
+        if (code && code !== 'ALL' && code.length >= 2) {
           const route = {
             madrasa: code,
             role: null,

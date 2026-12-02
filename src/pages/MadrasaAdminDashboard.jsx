@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import { sortStudentsBoysFirst } from '../utils/sorting';
+import { upsertSavedSession, clearActiveUserSession } from '../utils/sessions';
 import Avatar from '../components/Avatar';
 import ImageCropperModal from '../components/ImageCropperModal';
 import { AdminCheckInView, AdminAttendanceView } from '../components/admin/AdminCheckInAndAttendanceViews';
@@ -280,31 +281,17 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
   };
 
   const handleSwitchAccount = () => {
-    try {
-      const codeUpper = (madrasa.code || '').trim().toUpperCase();
-      const profilesKey = `smart_room_sessions_${codeUpper}`;
-      const sessionKey = `smart_room_session_${codeUpper}`;
-      const existingRaw = localStorage.getItem(profilesKey);
-      const existing = existingRaw ? JSON.parse(existingRaw) : [];
-      const list = Array.isArray(existing) ? existing : [];
-      if (!list.some(p => p && p.role === 'sadar')) {
-        const sadarEntry = {
-          role: 'sadar',
-          madrasaCode: codeUpper,
-          recordId: codeUpper,
-          name: madrasa.sadar_name || 'Sadar Usthad',
-          madrasaName: madrasa.name || `Madrasa ${codeUpper}`,
-          phone: madrasa.phone || '',
-          updatedAt: new Date().toISOString()
-        };
-        localStorage.setItem(profilesKey, JSON.stringify([sadarEntry, ...list]));
-      }
-      localStorage.removeItem(sessionKey);
-      localStorage.removeItem('smart_room_user_session');
-    } catch (err) {
-      console.error('Switch account storage error:', err);
-    }
-    onNavigate({ view: 'join', madrasaCode: madrasa.code, isJoin: true });
+    const codeUpper = (madrasa.code || '').trim().toUpperCase();
+    upsertSavedSession({
+      role: 'sadar',
+      madrasaCode: codeUpper,
+      recordId: codeUpper,
+      name: madrasa.sadar_name || 'Sadar Usthad',
+      madrasaName: madrasa.name || `Madrasa ${codeUpper}`,
+      phone: madrasa.phone || ''
+    }, false);
+    clearActiveUserSession(codeUpper);
+    onNavigate({ view: 'join', madrasaCode: madrasa.code, isJoin: true, fromSuperAdmin: false });
   };
 
   const handleOpenTeacherPhotoUpload = (teacher) => {

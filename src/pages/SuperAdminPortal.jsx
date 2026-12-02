@@ -3,9 +3,10 @@ import { useData } from '../context/DataContext';
 import {
   Building2, Users, GraduationCap, School, Plus, Search, Filter,
   ExternalLink, Copy, Share2, Key, Edit3, Trash2, Power, Calendar,
-  CheckCircle2, AlertCircle, RefreshCw, Send, Shield, Smartphone, Globe, Sparkles
+  CheckCircle2, AlertCircle, RefreshCw, Send, Shield, Smartphone, Globe, Sparkles, LogOut
 } from 'lucide-react';
 import { BrandIcon } from '../components/BrandLogo';
+import { upsertSavedSession } from '../utils/sessions';
 
 export default function SuperAdminPortal({ onNavigate }) {
   const {
@@ -161,12 +162,32 @@ export default function SuperAdminPortal({ onNavigate }) {
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  upsertSavedSession({
+                    role: 'superadmin',
+                    madrasaCode: 'ALL',
+                    madrasaName: 'Main Managing System',
+                    recordId: 'SUPERADMIN',
+                    name: 'Main Admin',
+                    phone: '9744905093'
+                  }, true);
+                  onNavigate({ view: 'accounts', fromSuperAdmin: true });
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 sm:py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold text-xs sm:text-sm whitespace-nowrap transition cursor-pointer"
+                title="Switch Account or Open Another Madrasa Role"
+              >
+                <LogOut className="w-4 h-4 text-emerald-300 shrink-0" />
+                <span>Switch Account</span>
+              </button>
+
               <button
                 onClick={() => setShowOnboardModal(true)}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#071326] font-bold text-sm shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/30 transition transform hover:-translate-y-0.5"
+                className="flex items-center gap-1.5 px-4 py-2 sm:py-2.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#071326] font-bold text-xs sm:text-sm whitespace-nowrap shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/30 transition transform hover:-translate-y-0.5 cursor-pointer"
               >
-                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
                 <span>Onboard New Madrasa</span>
               </button>
             </div>

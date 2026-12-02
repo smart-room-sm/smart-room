@@ -3,6 +3,7 @@ import { DataProvider, useData } from './context/DataContext';
 import TopNavBar from './components/TopNavBar';
 import Toast from './components/Toast';
 import SuperAdminPortal from './pages/SuperAdminPortal';
+import SuperAdminLoginGate from './pages/SuperAdminLoginGate';
 import MadrasaAdminLoginGate from './pages/MadrasaAdminLoginGate';
 import MadrasaAdminDashboard from './pages/MadrasaAdminDashboard';
 import JoinLandingPage from './pages/JoinLandingPage';
@@ -17,6 +18,11 @@ import {
   resolveFallbackPwaContext,
   updateDynamicManifest
 } from './utils/pwaContext';
+import {
+  SUPERADMIN_AUTH_KEY,
+  upsertSavedSession,
+  clearActiveUserSession
+} from './utils/sessions';
 
 function AppContent() {
   const { madrasas, teachers, students, toastMessage, showToast } = useData();
@@ -32,6 +38,22 @@ function AppContent() {
     const view = params.get('view') || null;
     const roleWindow = params.get('role_window') || null;
     const isSadarViewing = params.get('sadar_view') === 'true';
+    const fromSuperAdmin = params.get('from') === 'superadmin';
+
+    // Explicit Unified Account Switcher / Welcome Back view
+    if (view === 'accounts') {
+      return {
+        madrasa: madrasa || null,
+        role: null,
+        join: true,
+        teacher: null,
+        student: null,
+        view: 'accounts',
+        roleWindow,
+        isSadarViewing: false,
+        fromSuperAdmin
+      };
+    }
 
     // Explicit Super Admin override
     if (view === 'superadmin' || role === 'superadmin') {
@@ -43,7 +65,8 @@ function AppContent() {
         student: null,
         view: 'superadmin',
         roleWindow: null,
-        isSadarViewing: false
+        isSadarViewing: false,
+        fromSuperAdmin: false
       };
     }
 
@@ -56,7 +79,8 @@ function AppContent() {
         student,
         view,
         roleWindow,
-        isSadarViewing
+        isSadarViewing,
+        fromSuperAdmin
       };
       savePwaContext(parsedRoute);
       return parsedRoute;
@@ -85,11 +109,21 @@ function AppContent() {
       student: null,
       view: null,
       roleWindow: null,
-      isSadarViewing: false
+      isSadarViewing: false,
+      fromSuperAdmin: false
     };
   };
 
   const [routeState, setRouteState] = useState(getUrlParams);
+
+  // Main Admin (Super Admin) authenticated state persisted in localStorage
+  const [isSuperAdminAuth, setIsSuperAdminAuth] = useState(() => {
+    try {
+      return localStorage.getItem(SUPERADMIN_AUTH_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   // Madrasa Admin authenticated session: { [madrasaCode]: true } (persisted across PWA launches)
   const [authenticatedAdmins, setAuthenticatedAdmins] = useState(() => {
@@ -115,7 +149,25 @@ function AppContent() {
   }, []);
 
   // Update browser URL and state
-  const navigateTo = ({ view, madrasaCode, teacherId, studentId, isJoin, isSadarViewing, roleWindow }) => {
+  const navigateTo = ({ view, madrasaCode, teacherId, studentId, isJoin, isSadarViewing, roleWindow, fromSuperAdmin }) => {
+    if (view === 'accounts') {
+      const accountsRoute = {
+        madrasa: madrasaCode || null,
+        role: null,
+        join: true,
+        teacher: null,
+        student: null,
+        view: 'accounts',
+        roleWindow: roleWindow || null,
+        isSadarViewing: false,
+        fromSuperAdmin: !!fromSuperAdmin
+      };
+      const newUrl = buildRouteUrl(accountsRoute);
+      window.history.pushState({}, '', newUrl);
+      setRouteState(accountsRoute);
+      return;
+    }
+
     if (view === 'superadmin') {
       clearPwaContext();
       const superRoute = {
@@ -126,7 +178,8 @@ function AppContent() {
         student: null,
         view: 'superadmin',
         roleWindow: null,
-        isSadarViewing: false
+        isSadarViewing: false,
+        fromSuperAdmin: false
       };
       const newUrl = buildRouteUrl(superRoute);
       window.history.pushState({}, '', newUrl);
@@ -142,13 +195,40 @@ function AppContent() {
       student: studentId || null,
       view: view || null,
       roleWindow: roleWindow || null,
-      isSadarViewing: !!isSadarViewing
+      isSadarViewing: !!isSadarViewing,
+      fromSuperAdmin: !!fromSuperAdmin
     };
 
     const newUrl = buildRouteUrl(nextRoute);
     window.history.pushState({}, '', newUrl);
     savePwaContext(nextRoute);
     setRouteState(nextRoute);
+  };
+
+  const handleSuperAdminLoginSuccess = (adminInfo = {}) => {
+    setIsSuperAdminAuth(true);
+    try {
+      localStorage.setItem(SUPERADMIN_AUTH_KEY, 'true');
+      upsertSavedSession({
+        role: 'superadmin',
+        madrasaCode: 'ALL',
+        madrasaName: 'Main Managing System',
+        recordId: 'SUPERADMIN',
+        name: adminInfo.name || 'Main Admin',
+        phone: adminInfo.phone || '9744905093'
+      }, true);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleClearSuperAdminSession = () => {
+    setIsSuperAdminAuth(false);
+    try {
+      localStorage.removeItem(SUPERADMIN_AUTH_KEY);
+    } catch (e) {
+      console.error(e);
+    }
   };
 
   const handleAdminLoginSuccess = (madrasa) => {
@@ -159,25 +239,15 @@ function AppContent() {
       sessionStorage.setItem('smart_room_admins', JSON.stringify(updated));
       localStorage.setItem(ADMIN_PERSIST_KEY, JSON.stringify(updated));
 
-      // Also save Sadar Usthad profile into "Welcome back" device sessions list
-      const profilesKey = `smart_room_sessions_${codeUpper}`;
-      const sessionKey = `smart_room_session_${codeUpper}`;
-      const existingRaw = localStorage.getItem(profilesKey);
-      const existing = existingRaw ? JSON.parse(existingRaw) : [];
-      const list = Array.isArray(existing) ? existing : [];
-      const sadarEntry = {
+      // Also save Sadar Usthad profile into unified "Welcome back" device sessions list
+      upsertSavedSession({
         role: 'sadar',
         madrasaCode: codeUpper,
         recordId: codeUpper,
         name: madrasa.sadar_name || 'Sadar Usthad',
         madrasaName: madrasa.name || `Madrasa ${codeUpper}`,
-        phone: madrasa.phone || '',
-        updatedAt: new Date().toISOString()
-      };
-      const filtered = list.filter(p => !(p && p.role === 'sadar'));
-      localStorage.setItem(profilesKey, JSON.stringify([sadarEntry, ...filtered]));
-      localStorage.setItem(sessionKey, JSON.stringify(sadarEntry));
-      localStorage.setItem('smart_room_user_session', JSON.stringify(sadarEntry));
+        phone: madrasa.phone || ''
+      }, true);
     } catch (e) {
       console.error(e);
     }
@@ -192,6 +262,7 @@ function AppContent() {
     try {
       sessionStorage.setItem('smart_room_admins', JSON.stringify(updated));
       localStorage.setItem(ADMIN_PERSIST_KEY, JSON.stringify(updated));
+      clearActiveUserSession(codeUpper);
     } catch (e) {
       console.error(e);
     }
@@ -220,13 +291,13 @@ function AppContent() {
     activeStudent = students.find(s => s.id === routeState.student);
   } else if (routeState.role === 'madrasa_admin') {
     currentRole = 'madrasa_admin';
-  } else if (routeState.join) {
+  } else if (routeState.view === 'accounts' || routeState.join) {
     currentRole = 'join';
   }
 
   // Dynamically update PWA manifest & title + preserve launch context whenever route or entity updates
   useEffect(() => {
-    if (routeState.madrasa && routeState.view !== 'superadmin' && routeState.role !== 'superadmin') {
+    if (routeState.madrasa && routeState.view !== 'superadmin' && routeState.role !== 'superadmin' && routeState.view !== 'accounts') {
       savePwaContext(routeState);
     }
     updateDynamicManifest({
@@ -251,13 +322,18 @@ function AppContent() {
 
   // Render view router
   const renderCurrentView = () => {
-    // 1. Single Join Link Landing Page
-    if (routeState.join && routeState.madrasa) {
+    // 1. Unified Welcome Back / Join Link Landing Page (cross-madrasa or scoped)
+    if (routeState.view === 'accounts' || (routeState.join && (routeState.madrasa || routeState.fromSuperAdmin))) {
       return (
         <JoinLandingPage
-          madrasaCode={routeState.madrasa}
+          madrasaCode={routeState.madrasa || ''}
           initialRoleWindow={routeState.roleWindow}
+          isMainAdminContext={!!routeState.fromSuperAdmin}
+          isAccountSwitcher={routeState.view === 'accounts'}
+          onAuthenticateSuperAdmin={handleSuperAdminLoginSuccess}
+          onAuthenticateSadar={handleAdminLoginSuccess}
           onClearAdminSession={handleClearAdminSession}
+          onClearSuperAdminSession={handleClearSuperAdminSession}
           onNavigate={navigateTo}
         />
       );
@@ -308,7 +384,16 @@ function AppContent() {
       );
     }
 
-    // 5. Default / Fallback: Super Admin Portal
+    // 5. Default / Fallback: Super Admin Portal (Protected by Main Admin Login Gate)
+    if (!isSuperAdminAuth) {
+      return (
+        <SuperAdminLoginGate
+          onLoginSuccess={handleSuperAdminLoginSuccess}
+          onOpenSavedAccounts={() => navigateTo({ view: 'accounts', fromSuperAdmin: false })}
+        />
+      );
+    }
+
     return (
       <SuperAdminPortal
         onNavigate={navigateTo}

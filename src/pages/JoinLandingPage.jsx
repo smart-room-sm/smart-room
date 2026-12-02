@@ -1,36 +1,36 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import { BrandLogo } from '../components/BrandLogo';
 import Avatar from '../components/Avatar';
 import {
+  normalizePhone,
+  normalizeName,
+  nameTokensMatch,
+  readAllSavedSessions,
+  upsertSavedSession,
+  writeUnifiedSessions,
+  removeSavedSession,
+  clearActiveUserSession,
+  SUPERADMIN_AUTH_KEY
+} from '../utils/sessions';
+import {
   UserCheck, GraduationCap, School, Plus, Trash2, CheckCircle2,
-  Phone, ArrowRight, ArrowLeft, Sparkles, AlertCircle, Clock, Search, LogIn, RefreshCw, LogOut, X
+  Phone, ArrowRight, ArrowLeft, Sparkles, AlertCircle, Clock, Search,
+  LogIn, RefreshCw, LogOut, X, ShieldCheck, Lock, KeyRound, Edit3, Check
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
-// Normalization helpers for robust matching
-function normalizePhone(p) {
-  if (!p) return '';
-  const digits = p.replace(/\D/g, '');
-  return digits.length >= 10 ? digits.slice(-10) : digits;
-}
-
-function normalizeName(n) {
-  if (!n) return '';
-  return n.trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
-function nameTokensMatch(name1, name2) {
-  const n1 = normalizeName(name1);
-  const n2 = normalizeName(name2);
-  if (!n1 || !n2) return false;
-  if (n1 === n2 || n1.includes(n2) || n2.includes(n1)) return true;
-  const words1 = n1.split(' ').filter(w => w.length > 2);
-  const words2 = n2.split(' ').filter(w => w.length > 2);
-  return words1.some(w1 => words2.some(w2 => w1.includes(w2) || w2.includes(w1)));
-}
-
-export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClearAdminSession, onNavigate }) {
+export default function JoinLandingPage({
+  madrasaCode = '',
+  initialRoleWindow,
+  isMainAdminContext = false,
+  isAccountSwitcher = false,
+  onAuthenticateSuperAdmin,
+  onAuthenticateSadar,
+  onClearAdminSession,
+  onClearSuperAdminSession,
+  onNavigate
+}) {
   const {
     madrasas,
     teachers,
@@ -42,27 +42,40 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
     showToast
   } = useData();
 
-  // Find madrasa
-  const currentMadrasa = madrasas.find(
-    m => (m.code || '').trim().toUpperCase() === (madrasaCode || '').trim().toUpperCase()
-  );
+  // Editable target Madrasa Code (pre-filled from link if available, editable with live Firestore lookup)
+  const initialCodeUpper = (madrasaCode || '').trim().toUpperCase();
+  const [targetMadrasaCode, setTargetMadrasaCode] = useState(initialCodeUpper);
+  const [isEditingMadrasaCode, setIsEditingMadrasaCode] = useState(!initialCodeUpper);
+  const [showStudentCodeConfirm, setShowStudentCodeConfirm] = useState(false);
+  const madrasaCodeInputRef = useRef(null);
+
+  useEffect(() => {
+    const nextUpper = (madrasaCode || '').trim().toUpperCase();
+    setTargetMadrasaCode(nextUpper);
+    setIsEditingMadrasaCode(!nextUpper);
+  }, [madrasaCode]);
+
+  const effectiveMadrasaCode = targetMadrasaCode.trim().toUpperCase();
+  const activeTargetMadrasa = madrasas.find(
+    m => (m.code || '').trim().toUpperCase() === effectiveMadrasaCode
+  ) || null;
+  const isCodeNotFound = !!effectiveMadrasaCode && !!dataLoaded?.madrasas && !activeTargetMadrasa;
+
+  const currentMadrasa = activeTargetMadrasa;
+  const currMadrasaUpper = (madrasaCode || '').trim().toUpperCase();
 
   // Auto-navigating state while redirecting verified session
   const [isAutoNavigating, setIsAutoNavigating] = useState(false);
 
-  // Storage keys scoped to current madrasa
-  const currMadrasaUpper = (madrasaCode || '').trim().toUpperCase();
-  const sessionKey = `smart_room_session_${currMadrasaUpper}`;
-  const profilesKey = `smart_room_sessions_${currMadrasaUpper}`;
-
   const getStoredActiveSession = () => {
+    if (!currMadrasaUpper || isMainAdminContext || isAccountSwitcher) return null;
     try {
-      const raw = localStorage.getItem(sessionKey) || localStorage.getItem('smart_room_user_session');
+      const raw = localStorage.getItem(`smart_room_session_${currMadrasaUpper}`) || localStorage.getItem('smart_room_user_session');
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (parsed && (parsed.role === 'usthad' || parsed.role === 'student' || parsed.role === 'sadar')) {
         const sessMad = (parsed.madrasaCode || '').trim().toUpperCase();
-        if (!sessMad || sessMad === currMadrasaUpper) {
+        if (sessMad === currMadrasaUpper) {
           return parsed;
         }
       }
@@ -72,134 +85,77 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
     return null;
   };
 
-  const readSavedProfilesFromStorage = () => {
-    try {
-      const rawList = localStorage.getItem(profilesKey);
-      let list = [];
-      if (rawList) {
-        const parsed = JSON.parse(rawList);
-        if (Array.isArray(parsed)) {
-          list = parsed.filter(item => item && (item.role === 'usthad' || item.role === 'student' || item.role === 'sadar'));
-        }
-      }
-      // Migrate single stored active session if list is empty
-      if (list.length === 0) {
-        const active = getStoredActiveSession();
-        if (active) {
-          list = [active];
-          localStorage.setItem(profilesKey, JSON.stringify(list));
-        }
-      }
-      return list;
-    } catch (e) {
-      console.error('Failed reading saved profiles from localStorage', e);
-      return [];
-    }
-  };
+  const [savedProfiles, setSavedProfiles] = useState(() => readAllSavedSessions());
 
-  const [savedProfiles, setSavedProfiles] = useState(() => readSavedProfilesFromStorage());
-
-  // Determine initial screenMode:
-  // - If initialRoleWindow ('usthad'|'student') is specified in URL, open that role window
-  // - Else if saved profiles exist (e.g., after clicking "Switch Account"), show 'welcome_back'
-  // - On fresh devices with no saved sessions yet, show 'role_chooser' directly
+  // Determine initial screenMode
   const [screenMode, setScreenMode] = useState(() => {
-    if (initialRoleWindow === 'usthad' || initialRoleWindow === 'student') {
+    if (
+      initialRoleWindow === 'usthad' ||
+      initialRoleWindow === 'student' ||
+      (initialRoleWindow === 'sadar' && isMainAdminContext)
+    ) {
       return 'role_window';
     }
-    const existing = readSavedProfilesFromStorage();
+    const existing = readAllSavedSessions();
     return existing.length > 0 ? 'welcome_back' : 'role_chooser';
   });
 
   // Compact role chooser toggle inside "Welcome back" when user clicks green "New session"
   const [showNewSessionChooser, setShowNewSessionChooser] = useState(false);
 
-  const persistSession = (role, record, makeActive = true) => {
-    try {
-      const sessionData = {
-        role,
-        madrasaCode: currMadrasaUpper,
-        recordId: record.id,
-        name: record.name,
-        phone: record.phone,
-        photo_url: record.photo_url || null,
-        updatedAt: new Date().toISOString()
-      };
-
-      const existing = readSavedProfilesFromStorage();
-      const filtered = existing.filter(item => {
-        if (item.role !== role) return true;
-        if (sessionData.recordId && item.recordId === sessionData.recordId) return false;
-        const itemPhone = normalizePhone(item.phone);
-        const recPhone = normalizePhone(sessionData.phone);
-        if (itemPhone && recPhone && itemPhone === recPhone && nameTokensMatch(item.name, sessionData.name)) {
-          return false;
-        }
-        return true;
-      });
-      const updatedList = [sessionData, ...filtered];
-      localStorage.setItem(profilesKey, JSON.stringify(updatedList));
-      setSavedProfiles(updatedList);
-
-      if (makeActive) {
-        localStorage.setItem(sessionKey, JSON.stringify(sessionData));
-        localStorage.setItem('smart_room_user_session', JSON.stringify(sessionData));
-      }
-    } catch (e) {
-      console.error('Failed saving session to localStorage', e);
-    }
+  const persistSession = (role, record, makeActive = true, explicitMadrasaObj = null) => {
+    const codeToUse = (explicitMadrasaObj?.code || effectiveMadrasaCode || currMadrasaUpper).trim().toUpperCase();
+    const madNameToUse =
+      explicitMadrasaObj?.name ||
+      activeTargetMadrasa?.name ||
+      (codeToUse ? `Madrasa ${codeToUse}` : '');
+    const updatedList = upsertSavedSession({
+      role,
+      madrasaCode: role === 'superadmin' ? 'ALL' : codeToUse,
+      madrasaName: role === 'superadmin' ? 'Main Managing System' : madNameToUse,
+      recordId: record.id,
+      name: record.name,
+      phone: record.phone,
+      photo_url: record.photo_url || null
+    }, makeActive);
+    setSavedProfiles(updatedList);
   };
 
   const clearPersistedSession = () => {
-    try {
-      localStorage.removeItem(sessionKey);
-      localStorage.removeItem('smart_room_user_session');
-    } catch (e) {
-      console.error('Failed clearing active session from localStorage', e);
-    }
+    clearActiveUserSession(effectiveMadrasaCode || currMadrasaUpper);
   };
 
   const removeSavedProfile = (profileToRemove) => {
-    try {
-      const current = readSavedProfilesFromStorage();
-      const updated = current.filter(item => {
-        if (item.role !== profileToRemove.role) return true;
-        if (profileToRemove.recordId && item.recordId === profileToRemove.recordId) return false;
-        return normalizePhone(item.phone) !== normalizePhone(profileToRemove.phone) ||
-               !nameTokensMatch(item.name, profileToRemove.name);
-      });
-      localStorage.setItem(profilesKey, JSON.stringify(updated));
-      setSavedProfiles(updated);
+    const updated = removeSavedSession(profileToRemove);
+    setSavedProfiles(updated);
 
-      // Clear active session if it matches removed profile
-      const active = getStoredActiveSession();
-      if (active && active.role === profileToRemove.role &&
-          ((active.recordId && active.recordId === profileToRemove.recordId) ||
-           normalizePhone(active.phone) === normalizePhone(profileToRemove.phone))) {
-        clearPersistedSession();
-      }
+    if (profileToRemove.role === 'sadar' && onClearAdminSession) {
+      onClearAdminSession(profileToRemove.madrasaCode || madrasaCode);
+    }
+    if (profileToRemove.role === 'superadmin' && onClearSuperAdminSession) {
+      onClearSuperAdminSession();
+    }
 
-      if (profileToRemove.role === 'sadar' && onClearAdminSession) {
-        onClearAdminSession(madrasaCode);
-      }
-
-      if (updated.length === 0) {
-        setShowNewSessionChooser(false);
-        setScreenMode('role_chooser');
-      }
-    } catch (e) {
-      console.error('Failed removing saved profile', e);
+    if (updated.length === 0) {
+      setShowNewSessionChooser(false);
+      setScreenMode('role_chooser');
     }
   };
 
-  // Active role choice: 'usthad' or 'student'
-  const [roleChoice, setRoleChoice] = useState(() =>
-    initialRoleWindow === 'usthad' || initialRoleWindow === 'student' ? initialRoleWindow : 'student'
-  );
+  // Active role choice: 'sadar' (Main Admin only), 'usthad', or 'student'
+  const [roleChoice, setRoleChoice] = useState(() => {
+    if (initialRoleWindow === 'usthad' || initialRoleWindow === 'student') return initialRoleWindow;
+    if (initialRoleWindow === 'sadar' && isMainAdminContext) return 'sadar';
+    return 'student';
+  });
 
-  // Sub-toggle for each role: 'new' (New Join) or 'already' (Already Joined)
+  // Sub-toggle for usthad/student: 'new' (New Join) or 'already' (Already Joined)
   const [usthadMode, setUsthadMode] = useState('new'); // 'new' | 'already'
   const [studentMode, setStudentMode] = useState('new'); // 'new' | 'already'
+
+  // Sadar Usthad login gate inside JoinLandingPage (only in Main Admin context)
+  const [sadarPassword, setSadarPassword] = useState('');
+  const [sadarLoginError, setSadarLoginError] = useState('');
 
   // Success screen after submitting a New Join form
   const [submittedSuccess, setSubmittedSuccess] = useState(null);
@@ -216,41 +172,92 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
     setLookupResult(null);
     setAlreadyName('');
     setAlreadyPhone('');
+    setSadarPassword('');
+    setSadarLoginError('');
+    setShowStudentCodeConfirm(false);
+    setIsEditingMadrasaCode(!effectiveMadrasaCode);
     setShowNewSessionChooser(false);
-    setScreenMode(savedProfiles.length > 0 ? 'welcome_back' : 'role_chooser');
+    const refreshed = readAllSavedSessions();
+    setSavedProfiles(refreshed);
+    setScreenMode(refreshed.length > 0 ? 'welcome_back' : 'role_chooser');
     if (onNavigate) {
-      onNavigate({ view: 'join', madrasaCode, isJoin: true, roleWindow: null });
+      onNavigate({
+        view: isAccountSwitcher || !madrasaCode ? 'accounts' : 'join',
+        madrasaCode: madrasaCode || undefined,
+        isJoin: true,
+        roleWindow: null,
+        fromSuperAdmin: isMainAdminContext
+      });
     }
   };
 
   // Open a specific role window cleanly
   const openRoleWindow = (role, mode = 'new') => {
+    if (role === 'sadar' && !isMainAdminContext) return;
     setRoleChoice(role);
     if (role === 'usthad') {
       setUsthadMode(mode);
-    } else {
+    } else if (role === 'student') {
       setStudentMode(mode);
     }
     setLookupResult(null);
     setAlreadyName('');
     setAlreadyPhone('');
+    setSadarPassword('');
+    setSadarLoginError('');
+    setShowStudentCodeConfirm(false);
+    setIsEditingMadrasaCode(!effectiveMadrasaCode);
     setShowNewSessionChooser(false);
     setScreenMode('role_window');
     if (onNavigate) {
-      onNavigate({ view: 'join', madrasaCode, isJoin: true, roleWindow: role });
+      onNavigate({
+        view: isAccountSwitcher || !madrasaCode ? 'accounts' : 'join',
+        madrasaCode: madrasaCode || undefined,
+        isJoin: true,
+        roleWindow: role,
+        fromSuperAdmin: isMainAdminContext
+      });
     }
   };
 
-  // Resolve a saved profile against live Firestore records
+  // Trigger "Edit" action on Madrasa Code (Confirmation guard required for Student flow)
+  const handleRequestEditMadrasaCode = () => {
+    if (isEditingMadrasaCode) {
+      setIsEditingMadrasaCode(false);
+      return;
+    }
+    if (roleChoice === 'student') {
+      setShowStudentCodeConfirm(true);
+    } else {
+      setIsEditingMadrasaCode(true);
+      setTimeout(() => madrasaCodeInputRef.current?.focus(), 40);
+    }
+  };
+
+  const handleConfirmStudentCodeEdit = () => {
+    setShowStudentCodeConfirm(false);
+    setIsEditingMadrasaCode(true);
+    setTimeout(() => madrasaCodeInputRef.current?.focus(), 40);
+  };
+
+  // Resolve a saved profile across ANY madrasa (or MAIN ADMIN) against live Firestore records
   const resolveSavedProfileRecord = (profile) => {
     if (!profile) return null;
+    if (profile.role === 'superadmin') {
+      return localStorage.getItem(SUPERADMIN_AUTH_KEY) === 'true'
+        ? { id: 'SUPERADMIN', name: profile.name || 'Main Admin', phone: '9744905093' }
+        : null;
+    }
+    const profileMadUpper = (profile.madrasaCode || '').trim().toUpperCase();
+    if (!profileMadUpper) return null;
+
     if (profile.role === 'sadar') {
-      return madrasas.find(m => (m.code || '').trim().toUpperCase() === currMadrasaUpper) || null;
+      return madrasas.find(m => (m.code || '').trim().toUpperCase() === profileMadUpper) || null;
     }
     const normPhone = normalizePhone(profile.phone);
     if (profile.role === 'usthad') {
       return teachers.find(t => {
-        const matchMadrasa = (t.madrasa_code || '').trim().toUpperCase() === currMadrasaUpper;
+        const matchMadrasa = (t.madrasa_code || '').trim().toUpperCase() === profileMadUpper;
         if (!matchMadrasa || t.status === 'Removed') return false;
         if (profile.recordId && t.id === profile.recordId) return true;
         const tPhone = normalizePhone(t.phone);
@@ -259,7 +266,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
       }) || null;
     } else {
       return students.find(s => {
-        const matchMadrasa = (s.madrasa_code || '').trim().toUpperCase() === currMadrasaUpper;
+        const matchMadrasa = (s.madrasa_code || '').trim().toUpperCase() === profileMadUpper;
         if (!matchMadrasa || s.status === 'Removed') return false;
         if (profile.recordId && s.id === profile.recordId) return true;
         const sPhone = normalizePhone(s.phone);
@@ -269,17 +276,32 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
     }
   };
 
-  // Handle clicking a saved profile card on the "Welcome back" screen
+  // Handle clicking a saved profile card on the unified "Welcome back" screen
   const handleSelectSavedProfile = (profile) => {
-    if (profile.role === 'sadar') {
-      const liveMadrasa = resolveSavedProfileRecord(profile);
-      persistSession('sadar', {
-        id: currMadrasaUpper,
-        name: liveMadrasa?.sadar_name || profile.name,
-        phone: liveMadrasa?.phone || profile.phone
-      }, true);
+    if (profile.role === 'superadmin') {
+      if (onAuthenticateSuperAdmin) {
+        onAuthenticateSuperAdmin({ name: profile.name || 'Main Admin', phone: profile.phone || '9744905093' });
+      }
       setIsAutoNavigating(true);
-      onNavigate({ view: 'madrasa_admin', madrasaCode: madrasaCode });
+      onNavigate({ view: 'superadmin' });
+      return;
+    }
+
+    const profileMadCode = (profile.madrasaCode || madrasaCode || '').trim().toUpperCase();
+    const liveMadrasa = madrasas.find(m => (m.code || '').trim().toUpperCase() === profileMadCode) || null;
+
+    if (profile.role === 'sadar') {
+      const targetMadrasa = liveMadrasa || {
+        code: profileMadCode,
+        name: profile.madrasaName || `Madrasa ${profileMadCode}`,
+        sadar_name: profile.name,
+        phone: profile.phone
+      };
+      if (onAuthenticateSadar) {
+        onAuthenticateSadar(targetMadrasa);
+      }
+      setIsAutoNavigating(true);
+      onNavigate({ view: 'madrasa_admin', madrasaCode: profileMadCode });
       return;
     }
 
@@ -298,17 +320,27 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
 
     const isApproved = liveRecord && (liveRecord.approvalStatus === 'Approved' || liveRecord.status === 'Active');
 
-    persistSession(profile.role, targetRecord, true);
+    const updatedList = upsertSavedSession({
+      role: profile.role,
+      madrasaCode: profileMadCode,
+      madrasaName: liveMadrasa?.name || profile.madrasaName || `Madrasa ${profileMadCode}`,
+      recordId: targetRecord.id,
+      name: targetRecord.name,
+      phone: targetRecord.phone,
+      photo_url: liveRecord?.photo_url || profile.photo_url || null
+    }, true);
+    setSavedProfiles(updatedList);
 
     if (isApproved) {
       setIsAutoNavigating(true);
       onNavigate({
         view: profile.role === 'usthad' ? 'teacher' : 'student',
-        madrasaCode: madrasaCode,
+        madrasaCode: profileMadCode,
         ...(profile.role === 'usthad' ? { teacherId: liveRecord.id } : { studentId: liveRecord.id })
       });
     } else {
-      // Pending approval -> open their role window showing pending card directly
+      setTargetMadrasaCode(profileMadCode);
+      setIsEditingMadrasaCode(false);
       setRoleChoice(profile.role);
       if (profile.role === 'usthad') setUsthadMode('already');
       else setStudentMode('already');
@@ -324,35 +356,39 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
     }
   };
 
-  // Sync savedProfiles and screenMode when madrasaCode or initialRoleWindow changes
+  // Sync savedProfiles and screenMode when route changes
   useEffect(() => {
-    const list = readSavedProfilesFromStorage();
+    const list = readAllSavedSessions();
     setSavedProfiles(list);
-    if (initialRoleWindow === 'usthad' || initialRoleWindow === 'student') {
+    if (
+      initialRoleWindow === 'usthad' ||
+      initialRoleWindow === 'student' ||
+      (initialRoleWindow === 'sadar' && isMainAdminContext)
+    ) {
       setRoleChoice(initialRoleWindow);
       setScreenMode('role_window');
     } else {
       setScreenMode(list.length > 0 ? 'welcome_back' : 'role_chooser');
     }
-  }, [currMadrasaUpper, initialRoleWindow]);
+  }, [currMadrasaUpper, initialRoleWindow, isMainAdminContext, isAccountSwitcher]);
 
-  // Prune any saved profiles that were removed in Firestore once collections load
+  // Prune any saved profiles that were removed in Firestore once collections load (across all madrasas)
   useEffect(() => {
     if (!dataLoaded?.madrasas || !dataLoaded?.teachers || !dataLoaded?.students) return;
-    const current = readSavedProfilesFromStorage();
+    const current = readAllSavedSessions();
     if (current.length === 0) return;
 
     const valid = current.filter(profile => resolveSavedProfileRecord(profile) !== null);
     if (valid.length !== current.length) {
-      localStorage.setItem(profilesKey, JSON.stringify(valid));
+      writeUnifiedSessions(valid);
       setSavedProfiles(valid);
       if (valid.length === 0 && screenMode === 'welcome_back') {
         setScreenMode('role_chooser');
       }
     }
-  }, [dataLoaded, madrasas, teachers, students, currMadrasaUpper]);
+  }, [dataLoaded, madrasas, teachers, students]);
 
-  // Check active saved session for immediate auto-entry (skipping join/already-joined screens)
+  // Check active saved session for immediate auto-entry when visiting a madrasa link directly
   useEffect(() => {
     const session = getStoredActiveSession();
     if (!session) return;
@@ -362,7 +398,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
       const matchedMadrasa = resolveSavedProfileRecord(session);
       if (matchedMadrasa) {
         setIsAutoNavigating(true);
-        onNavigate({ view: 'madrasa_admin', madrasaCode: madrasaCode });
+        onNavigate({ view: 'madrasa_admin', madrasaCode: matchedMadrasa.code || madrasaCode });
       } else {
         clearPersistedSession();
       }
@@ -378,11 +414,10 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
           setIsAutoNavigating(true);
           onNavigate({
             view: 'teacher',
-            madrasaCode: madrasaCode,
+            madrasaCode: matchedTeacher.madrasa_code || madrasaCode,
             teacherId: matchedTeacher.id
           });
         } else {
-          // Pending: Show live pending approval view directly without asking to re-enter
           setRoleChoice('usthad');
           setUsthadMode('already');
           setAlreadyName(matchedTeacher.name || session.name || '');
@@ -402,11 +437,10 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
           setIsAutoNavigating(true);
           onNavigate({
             view: 'student',
-            madrasaCode: madrasaCode,
+            madrasaCode: matchedStudent.madrasa_code || madrasaCode,
             studentId: matchedStudent.id
           });
         } else {
-          // Pending: Show live pending approval view directly without asking to re-enter
           setRoleChoice('student');
           setStudentMode('already');
           setAlreadyName(matchedStudent.name || session.name || '');
@@ -418,7 +452,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
         clearPersistedSession();
       }
     }
-  }, [dataLoaded, teachers, students, madrasaCode]);
+  }, [dataLoaded, teachers, students, madrasas, madrasaCode, isMainAdminContext, isAccountSwitcher]);
 
   // Usthad Registration Form State
   const [usthadName, setUsthadName] = useState('');
@@ -444,9 +478,10 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
     '+2'
   ];
 
-  // Filter teachers belonging to this madrasa (excluding removed)
-  const madrasaTeachers = teachers.filter(t => 
-    (t.madrasa_code || '').trim().toUpperCase() === (madrasaCode || '').trim().toUpperCase() &&
+  // Filter teachers belonging to active target madrasa (excluding removed)
+  const madrasaTeachers = teachers.filter(t =>
+    effectiveMadrasaCode &&
+    (t.madrasa_code || '').trim().toUpperCase() === effectiveMadrasaCode &&
     t.status !== 'Removed'
   );
 
@@ -563,16 +598,43 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
     setUsthadClasses(updated);
   };
 
+  // Submit Sadar Usthad Portal Sign-In (Main Admin context only)
+  const handleSubmitSadarLogin = (e) => {
+    e.preventDefault();
+    setSadarLoginError('');
+    if (!effectiveMadrasaCode || !activeTargetMadrasa) {
+      setSadarLoginError('Please enter a valid registered Madrasa Code.');
+      showToast('Madrasa code not found', 'error');
+      return;
+    }
+    const validPassword = activeTargetMadrasa.admin_password || 'admin123';
+    if (sadarPassword.trim() !== validPassword.trim()) {
+      setSadarLoginError('Invalid Sadar Admin password for this Madrasa.');
+      showToast('Authentication failed: Incorrect Sadar Admin password', 'error');
+      return;
+    }
+    if (onAuthenticateSadar) {
+      onAuthenticateSadar(activeTargetMadrasa);
+    }
+    showToast(`Authenticated Sadar Usthad for ${activeTargetMadrasa.name}`);
+    setIsAutoNavigating(true);
+    onNavigate({ view: 'madrasa_admin', madrasaCode: activeTargetMadrasa.code });
+  };
+
   // Submit Usthad New Registration
   const handleSubmitUsthad = async (e) => {
     e.preventDefault();
+    if (!activeTargetMadrasa) {
+      showToast('Madrasa code not found. Please enter a valid registered Madrasa Code.', 'error');
+      return;
+    }
     if (!usthadName || !usthadFatherName || !usthadPhone) {
       showToast('Please fill all required Usthad details', 'error');
       return;
     }
 
     const payload = {
-      madrasa_code: madrasaCode.toUpperCase(),
+      madrasa_code: activeTargetMadrasa.code.toUpperCase(),
       name: usthadName.trim(),
       father_name: usthadFatherName.trim(),
       phone: usthadPhone.trim(),
@@ -587,7 +649,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
         id: res.id,
         name: usthadName.trim(),
         phone: usthadPhone.trim()
-      });
+      }, true, activeTargetMadrasa);
       confetti({ particleCount: 70, spread: 60 });
       setSubmittedSuccess({
         type: 'usthad',
@@ -600,6 +662,10 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
   // Submit Student New Registration
   const handleSubmitStudent = async (e) => {
     e.preventDefault();
+    if (!activeTargetMadrasa) {
+      showToast('Madrasa code not found. Please enter a valid registered Madrasa Code.', 'error');
+      return;
+    }
     if (!studentName || !parentName || !studentPhone || !rollNumber) {
       showToast('Please fill all required student details', 'error');
       return;
@@ -611,7 +677,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
     }
 
     const payload = {
-      madrasa_code: madrasaCode.toUpperCase(),
+      madrasa_code: activeTargetMadrasa.code.toUpperCase(),
       name: studentName.trim(),
       parent_name: parentName.trim(),
       phone: studentPhone.trim(),
@@ -629,7 +695,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
         id: res.id,
         name: studentName.trim(),
         phone: studentPhone.trim()
-      });
+      }, true, activeTargetMadrasa);
       confetti({ particleCount: 80, spread: 70 });
       setSubmittedSuccess({
         type: 'student',
@@ -648,6 +714,11 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
     e.preventDefault();
     setLookupResult(null);
 
+    if (!activeTargetMadrasa) {
+      showToast('Madrasa code not found. Please verify the Madrasa Code.', 'error');
+      return;
+    }
+
     const normQueryName = normalizeName(alreadyName);
     const normQueryPhone = normalizePhone(alreadyPhone);
 
@@ -658,7 +729,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
 
     if (roleChoice === 'usthad') {
       const match = teachers.find(t => {
-        const matchMadrasa = (t.madrasa_code || '').trim().toUpperCase() === madrasaCode.trim().toUpperCase();
+        const matchMadrasa = (t.madrasa_code || '').trim().toUpperCase() === effectiveMadrasaCode;
         if (!matchMadrasa) return false;
 
         const tPhone = normalizePhone(t.phone);
@@ -669,7 +740,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
       });
 
       if (match) {
-        persistSession('usthad', match);
+        persistSession('usthad', match, true, activeTargetMadrasa);
         if (match.approvalStatus === 'Approved') {
           setLookupResult({ type: 'usthad', status: 'approved', record: match });
           showToast(`Welcome back, Usthad ${match.name}!`);
@@ -682,7 +753,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
     } else {
       // Student lookup
       const match = students.find(s => {
-        const matchMadrasa = (s.madrasa_code || '').trim().toUpperCase() === madrasaCode.trim().toUpperCase();
+        const matchMadrasa = (s.madrasa_code || '').trim().toUpperCase() === effectiveMadrasaCode;
         if (!matchMadrasa) return false;
 
         const sPhone = normalizePhone(s.phone);
@@ -693,7 +764,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
       });
 
       if (match) {
-        persistSession('student', match);
+        persistSession('student', match, true, activeTargetMadrasa);
         if (match.approvalStatus === 'Approved') {
           setLookupResult({ type: 'student', status: 'approved', record: match });
           showToast(`Welcome back, ${match.name}!`);
@@ -705,6 +776,93 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
       }
     }
   };
+
+  // Shared editable Madrasa Code + Real-Time Firestore Name Lookup block (zero duplicate form code)
+  const renderMadrasaCodeControl = () => (
+    <div className="p-3.5 rounded-2xl bg-[#F2F8F4] border border-emerald-200/80 space-y-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="block font-semibold text-slate-600 mb-1">
+            Madrasa Name (Live Lookup)
+          </label>
+          <div
+            className={`w-full px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 min-h-[34px] ${
+              activeTargetMadrasa
+                ? 'border-emerald-200 bg-white text-slate-900'
+                : isCodeNotFound
+                  ? 'border-red-300 bg-red-50 text-red-700'
+                  : 'border-slate-200 bg-slate-50 text-slate-500'
+            }`}
+          >
+            <span className="truncate">
+              {activeTargetMadrasa
+                ? activeTargetMadrasa.name
+                : isCodeNotFound
+                  ? 'Madrasa code not found'
+                  : !dataLoaded?.madrasas && effectiveMadrasaCode
+                    ? 'Looking up madrasa...'
+                    : 'Enter Madrasa Code →'}
+            </span>
+            {activeTargetMadrasa && (
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#22C55E] shrink-0" />
+            )}
+            {isCodeNotFound && (
+              <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />
+            )}
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="block font-semibold text-slate-600">
+              Madrasa Code *
+            </label>
+            <button
+              type="button"
+              onClick={handleRequestEditMadrasaCode}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white hover:bg-emerald-50 text-[#064E3B] border border-emerald-200 font-bold text-[10px] transition cursor-pointer"
+            >
+              {isEditingMadrasaCode ? (
+                <>
+                  <Check className="w-3 h-3" />
+                  <span>Done</span>
+                </>
+              ) : (
+                <>
+                  <Edit3 className="w-3 h-3" />
+                  <span>Edit</span>
+                </>
+              )}
+            </button>
+          </div>
+          <input
+            ref={madrasaCodeInputRef}
+            type="text"
+            readOnly={!isEditingMadrasaCode}
+            placeholder="e.g. SKJM4291"
+            value={targetMadrasaCode}
+            onChange={(e) => {
+              setTargetMadrasaCode(e.target.value.toUpperCase());
+              setLookupResult(null);
+              setSadarLoginError('');
+            }}
+            className={`w-full px-3 py-2 rounded-xl border font-mono font-bold text-xs uppercase transition outline-none ${
+              isEditingMadrasaCode
+                ? 'bg-white border-[#10B981] text-emerald-900 focus:ring-2 focus:ring-[#10B981]'
+                : 'bg-slate-50 border-slate-200 text-emerald-800 cursor-default'
+            }`}
+          />
+        </div>
+      </div>
+
+      {isCodeNotFound && (
+        <p className="text-[11px] font-semibold text-red-600 flex items-center gap-1.5">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span>Madrasa code not found. Please check the code and try again.</span>
+        </p>
+      )}
+    </div>
+  );
 
   if (isAutoNavigating) {
     return (
@@ -718,6 +876,8 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
     );
   }
 
+  const allowSadarRole = !!isMainAdminContext;
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#071326] via-[#042F24] to-[#064E3B] py-8 sm:py-12 px-3 sm:px-6">
       <div className="max-w-2xl mx-auto">
@@ -727,10 +887,18 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
             <BrandLogo size={42} variant="dark" />
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Institutional Registration & Join Portal
+            {screenMode === 'welcome_back'
+              ? 'Account & Portal Switcher'
+              : 'Institutional Registration & Join Portal'}
           </h1>
           <p className="text-emerald-200/90 text-xs sm:text-sm mt-1">
-            Official portal for {currentMadrasa?.name || madrasaCode}
+            {activeTargetMadrasa
+              ? `Official portal for ${activeTargetMadrasa.name}`
+              : isMainAdminContext
+                ? 'Cross-Madrasa Session & Role Switcher'
+                : effectiveMadrasaCode
+                  ? `Madrasa Code: ${effectiveMadrasaCode}`
+                  : 'Unified Multi-Madrasa Portal'}
           </p>
         </div>
 
@@ -796,62 +964,95 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
         ) : (
           /* Main Form Card */
           <div className="bg-white rounded-3xl p-5 sm:p-8 shadow-2xl border border-emerald-900/30">
-            {/* Auto-filled & Locked Madrasa Header */}
-            <div className="p-4 rounded-2xl bg-[#F2F8F4] border border-[#E2ECE6] mb-5 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400">Institutional Registry</span>
-                <h2 className="text-base font-extrabold text-slate-900 leading-tight">
-                  {currentMadrasa?.name || `Madrasa (${madrasaCode})`}
+            {/* Institutional Registry Header */}
+            <div className="p-4 rounded-2xl bg-[#F2F8F4] border border-[#E2ECE6] mb-5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-[10px] uppercase font-bold text-slate-400">
+                  {screenMode === 'welcome_back' ? 'Unified Device Sessions' : 'Institutional Registry'}
+                </span>
+                <h2 className="text-base font-extrabold text-slate-900 leading-tight truncate">
+                  {screenMode === 'welcome_back'
+                    ? 'All Saved Madrasas & Accounts'
+                    : activeTargetMadrasa?.name ||
+                      (isCodeNotFound
+                        ? 'Madrasa code not found'
+                        : effectiveMadrasaCode
+                          ? `Madrasa (${effectiveMadrasaCode})`
+                          : 'Select or Enter Madrasa Code')}
                 </h2>
               </div>
-              <div className="text-right">
-                <span className="text-[10px] uppercase font-bold text-slate-400">Madrasa Code</span>
-                <div className="font-mono font-black text-emerald-800 text-sm">{madrasaCode}</div>
+              <div className="text-right shrink-0">
+                <span className="text-[10px] uppercase font-bold text-slate-400">
+                  {screenMode === 'welcome_back' ? 'Accounts' : 'Madrasa Code'}
+                </span>
+                <div className={`font-mono font-black text-sm ${isCodeNotFound && screenMode !== 'welcome_back' ? 'text-red-600' : 'text-emerald-800'}`}>
+                  {screenMode === 'welcome_back'
+                    ? `${savedProfiles.length} Saved`
+                    : effectiveMadrasaCode || (isMainAdminContext ? 'ALL' : '—')}
+                </div>
               </div>
             </div>
 
-            {/* VIEW 1: WELCOME BACK SCREEN (Saved Profiles + Green "New session" Button) */}
+            {/* VIEW 1: UNIFIED CROSS-MADRASA WELCOME BACK SCREEN */}
             {screenMode === 'welcome_back' && savedProfiles.length > 0 && (
               <div className="space-y-4">
                 <div>
                   <h3 className="text-lg font-black text-slate-900 leading-tight">Welcome back</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Select a saved profile to enter directly, or start a new session.
+                    Select any saved profile across your madrasas to enter directly, or start a new session.
                   </p>
                 </div>
 
-                {/* Saved Profile Cards */}
+                {/* Unified Saved Profile Cards */}
                 <div className="space-y-2.5">
                   {savedProfiles.map((profile, idx) => {
                     const liveRecord = resolveSavedProfileRecord(profile);
+                    const isSuperAdmin = profile.role === 'superadmin';
                     const isSadar = profile.role === 'sadar';
                     const isUsthad = profile.role === 'usthad';
-                    const isSynced = isSadar
-                      ? !!dataLoaded?.madrasas
-                      : isUsthad
-                        ? !!dataLoaded?.teachers
-                        : !!dataLoaded?.students;
-                    const isApproved = isSadar
+                    const profileMadCode = (profile.madrasaCode || '').trim().toUpperCase();
+                    const profileMadrasa = !isSuperAdmin
+                      ? madrasas.find(m => (m.code || '').trim().toUpperCase() === profileMadCode)
+                      : null;
+                    const resolvedMadName = profileMadrasa?.name || profile.madrasaName || (profileMadCode ? `Madrasa ${profileMadCode}` : '');
+
+                    const isSynced = isSuperAdmin
+                      ? true
+                      : isSadar
+                        ? !!dataLoaded?.madrasas
+                        : isUsthad
+                          ? !!dataLoaded?.teachers
+                          : !!dataLoaded?.students;
+                    const isApproved = isSuperAdmin
                       ? !!liveRecord
-                      : liveRecord
-                        ? (liveRecord.approvalStatus === 'Approved' || liveRecord.status === 'Active')
-                        : null;
-                    const displayName = isSadar
-                      ? (liveRecord?.sadar_name || profile.name || 'Sadar Usthad')
-                      : (liveRecord?.name || profile.name);
-                    const detailsText = isSadar
-                      ? `${liveRecord?.name || profile.madrasaName || currMadrasaUpper} • Admin Portal`
-                      : isUsthad
-                        ? (liveRecord?.classes?.length > 0
-                            ? liveRecord.classes.map(c => `${c.class_name}${c.division && c.division !== 'None' ? ` Div ${c.division}` : ''}`).join(', ')
-                            : 'Faculty Portal')
-                        : (liveRecord
-                            ? `${liveRecord.class_name || ''} ${liveRecord.division && liveRecord.division !== 'None' ? `Div ${liveRecord.division}` : ''} • Roll #${liveRecord.roll_number || ''}`
-                            : 'Student Portal');
+                      : isSadar
+                        ? !!liveRecord
+                        : liveRecord
+                          ? (liveRecord.approvalStatus === 'Approved' || liveRecord.status === 'Active')
+                          : null;
+                    const displayName = isSuperAdmin
+                      ? (profile.name || 'Main Admin')
+                      : isSadar
+                        ? (liveRecord?.sadar_name || profile.name || 'Sadar Usthad')
+                        : (liveRecord?.name || profile.name);
+                    const roleBadgeText = isSuperAdmin
+                      ? 'MAIN ADMIN'
+                      : isSadar
+                        ? 'SADAR USTHAD'
+                        : isUsthad
+                          ? 'USTHAD'
+                          : 'STUDENT';
+                    const detailsText = isSuperAdmin
+                      ? 'Main Managing System • All Madrasas'
+                      : isSadar
+                        ? `${resolvedMadName} (${profileMadCode})`
+                        : isUsthad
+                          ? `${resolvedMadName} (${profileMadCode})${liveRecord?.classes?.length > 0 ? ` • ${liveRecord.classes.map(c => `${c.class_name}${c.division && c.division !== 'None' ? ` Div ${c.division}` : ''}`).join(', ')}` : ''}`
+                          : `${resolvedMadName} (${profileMadCode})${liveRecord ? ` • ${liveRecord.class_name || ''}${liveRecord.division && liveRecord.division !== 'None' ? ` Div ${liveRecord.division}` : ''} • Roll #${liveRecord.roll_number || ''}` : ''}`;
 
                     return (
                       <div
-                        key={`${profile.role}_${profile.recordId || idx}`}
+                        key={`${profile.role}_${profileMadCode}_${profile.recordId || idx}`}
                         onClick={() => handleSelectSavedProfile(profile)}
                         role="button"
                         tabIndex={0}
@@ -869,7 +1070,15 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                             name={displayName}
                             sizeClass="w-11 h-11"
                             textClass="text-base"
-                            bgClass={isSadar ? 'bg-amber-500 text-slate-950' : isUsthad ? 'bg-[#064E3B] text-[#22C55E]' : 'bg-[#10B981] text-white'}
+                            bgClass={
+                              isSuperAdmin
+                                ? 'bg-[#071326] text-[#22C55E]'
+                                : isSadar
+                                  ? 'bg-amber-500 text-slate-950'
+                                  : isUsthad
+                                    ? 'bg-[#064E3B] text-[#22C55E]'
+                                    : 'bg-[#10B981] text-white'
+                            }
                           />
 
                           <div className="min-w-0">
@@ -878,17 +1087,19 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                                 {displayName}
                               </span>
                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
-                                isSadar
-                                  ? 'bg-amber-100 text-amber-900'
-                                  : isUsthad
-                                    ? 'bg-[#064E3B]/10 text-[#064E3B]'
-                                    : 'bg-blue-100 text-blue-800'
+                                isSuperAdmin
+                                  ? 'bg-[#071326] text-[#22C55E]'
+                                  : isSadar
+                                    ? 'bg-amber-100 text-amber-900'
+                                    : isUsthad
+                                      ? 'bg-[#064E3B]/10 text-[#064E3B]'
+                                      : 'bg-blue-100 text-blue-800'
                               }`}>
-                                {isSadar ? 'Sadar Usthad' : isUsthad ? 'Usthad' : 'Student'}
+                                {roleBadgeText}
                               </span>
                               {isSynced && isApproved === true && (
                                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                                  {isSadar ? 'Verified' : 'Approved'}
+                                  {isSuperAdmin || isSadar ? 'Verified' : 'Approved'}
                                 </span>
                               )}
                               {isSynced && isApproved === false && (
@@ -925,7 +1136,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                   })}
                 </div>
 
-                {/* Bottom Green "New session" Button -> Compact Role Chooser */}
+                {/* Bottom Green "New session" Button -> Context-Aware Role Chooser */}
                 <div className="pt-2 border-t border-slate-100">
                   {!showNewSessionChooser ? (
                     <button
@@ -953,7 +1164,23 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className={`grid grid-cols-1 ${allowSadarRole ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2.5`}>
+                        {allowSadarRole && (
+                          <button
+                            type="button"
+                            onClick={() => openRoleWindow('sadar', 'new')}
+                            className="p-3.5 rounded-xl bg-white hover:bg-[#064E3B] text-slate-900 hover:text-white border border-amber-200 hover:border-[#064E3B] transition shadow-2xs flex items-center gap-3 text-left group cursor-pointer"
+                          >
+                            <div className="w-9 h-9 rounded-xl bg-amber-100 group-hover:bg-white/15 text-amber-800 group-hover:text-amber-300 flex items-center justify-center shrink-0 transition">
+                              <ShieldCheck className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-black text-xs sm:text-sm leading-tight">Are you Sadar Usthad?</div>
+                              <div className="text-[10px] text-slate-500 group-hover:text-emerald-200 mt-0.5">Open Sadar Admin gate</div>
+                            </div>
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           onClick={() => openRoleWindow('usthad', 'new')}
@@ -994,11 +1221,31 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                 <div className="text-center sm:text-left">
                   <h3 className="text-lg font-black text-slate-900">Choose Your Role</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Select whether you are an Usthad or a Student to continue.
+                    {allowSadarRole
+                      ? 'Select Sadar Usthad, Usthad, or Student to continue.'
+                      : 'Select whether you are an Usthad or a Student to continue.'}
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className={`grid grid-cols-1 ${allowSadarRole ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
+                  {allowSadarRole && (
+                    <button
+                      type="button"
+                      onClick={() => openRoleWindow('sadar', 'new')}
+                      className="p-4 sm:p-5 rounded-2xl bg-[#F2F8F4] hover:bg-[#064E3B] text-slate-900 hover:text-white border border-amber-200 hover:border-[#064E3B] transition shadow-xs flex sm:flex-col items-center sm:items-start gap-3.5 text-left group cursor-pointer"
+                    >
+                      <div className="w-11 h-11 rounded-2xl bg-amber-500 group-hover:bg-white/15 text-slate-950 group-hover:text-amber-300 flex items-center justify-center shrink-0 shadow-xs transition">
+                        <ShieldCheck className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <div className="font-black text-sm sm:text-base">Are you Sadar Usthad?</div>
+                        <div className="text-[11px] text-slate-500 group-hover:text-emerald-200 mt-0.5">
+                          Sign in to a Madrasa Sadar Admin portal
+                        </div>
+                      </div>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => openRoleWindow('usthad', 'new')}
@@ -1034,7 +1281,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
               </div>
             )}
 
-            {/* VIEW 3: DEDICATED ROLE WINDOW (Usthad or Student) */}
+            {/* VIEW 3: DEDICATED ROLE WINDOW (Sadar Usthad in Main Admin, Usthad, or Student) */}
             {screenMode === 'role_window' && (
               <>
                 {/* Role Window Header Bar with Back button */}
@@ -1049,7 +1296,12 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                   </button>
 
                   <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#064E3B] text-white text-xs font-extrabold shadow-2xs">
-                    {roleChoice === 'usthad' ? (
+                    {roleChoice === 'sadar' ? (
+                      <>
+                        <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />
+                        <span>Sadar Usthad Window</span>
+                      </>
+                    ) : roleChoice === 'usthad' ? (
                       <>
                         <UserCheck className="w-3.5 h-3.5 text-[#22C55E]" />
                         <span>Usthad Window</span>
@@ -1063,7 +1315,58 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                   </div>
                 </div>
 
-                {/* SUB-TOGGLE: "New Join" vs "Already Joined" */}
+                {/* SECTION S: SADAR USTHAD SIGN IN (Main Admin Context Only) */}
+                {roleChoice === 'sadar' && allowSadarRole && (
+                  <form onSubmit={handleSubmitSadarLogin} className="space-y-4 text-xs">
+                    <div className="border-b border-slate-100 pb-2">
+                      <h3 className="font-bold text-slate-900 text-sm">Sadar Usthad Portal Sign In</h3>
+                      <p className="text-slate-500 text-[11px]">
+                        Enter the Madrasa Code and its Sadar Admin Password to open that Madrasa's Admin Dashboard.
+                      </p>
+                    </div>
+
+                    {renderMadrasaCodeControl()}
+
+                    {sadarLoginError && (
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
+                        <span>{sadarLoginError}</span>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Sadar Admin Password *</label>
+                      <div className="relative">
+                        <input
+                          type="password"
+                          required
+                          placeholder="Enter Sadar Usthad admin password"
+                          value={sadarPassword}
+                          onChange={(e) => setSadarPassword(e.target.value)}
+                          className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#10B981] outline-none"
+                        />
+                        <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={!activeTargetMadrasa}
+                      className={`w-full py-3 rounded-xl text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 ${
+                        !activeTargetMadrasa
+                          ? 'bg-slate-400 cursor-not-allowed'
+                          : 'bg-[#064E3B] hover:bg-[#042F24] cursor-pointer'
+                      }`}
+                    >
+                      <Lock className="w-4 h-4 text-[#22C55E]" />
+                      <span>Sign In to Sadar Usthad Portal</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </form>
+                )}
+
+                {/* SUB-TOGGLE: "New Join" vs "Already Joined" (For Usthad & Student Windows) */}
+                {roleChoice !== 'sadar' && (
                 <div className="flex items-center justify-center gap-2 mb-6">
                   <button
                     type="button"
@@ -1097,6 +1400,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                     ✓ Already Joined
                   </button>
                 </div>
+                )}
 
             {/* SECTION A: USTHAD SECTION */}
             {roleChoice === 'usthad' && (
@@ -1115,6 +1419,8 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
 
                     {(!lookupResult || lookupResult.status === 'not_found') && (
                       <form onSubmit={handleAlreadyJoinedLookup} className="space-y-3">
+                        {renderMadrasaCodeControl()}
+
                         <div>
                           <label className="block font-semibold text-slate-700 mb-1">Usthad Name *</label>
                           <input
@@ -1171,10 +1477,11 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
 
                             <button
                               onClick={() => {
-                                persistSession('usthad', lookupResult.record);
+                                const navMad = activeTargetMadrasa?.code || effectiveMadrasaCode || madrasaCode;
+                                persistSession('usthad', lookupResult.record, true, activeTargetMadrasa);
                                 onNavigate({
                                   view: 'teacher',
-                                  madrasaCode: madrasaCode,
+                                  madrasaCode: navMad,
                                   teacherId: lookupResult.record.id
                                 });
                               }}
@@ -1227,7 +1534,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                             <div>
                               <h4 className="font-bold text-red-950 text-xs sm:text-sm">No Active Usthad Record Found</h4>
                               <p className="text-[11px] text-red-700 mt-1">
-                                No Usthad profile was found matching "{alreadyName}" and "{alreadyPhone}" for Madrasa {madrasaCode}. The profile may not exist or was removed.
+                                No Usthad profile was found matching "{alreadyName}" and "{alreadyPhone}" for Madrasa {effectiveMadrasaCode}. The profile may not exist or was removed.
                               </p>
                             </div>
                             <button
@@ -1259,28 +1566,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block font-semibold text-slate-600 mb-1">Madrasa Name (Auto)</label>
-                        <input
-                          type="text"
-                          readOnly
-                          disabled
-                          value={currentMadrasa?.name || madrasaCode}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-medium cursor-not-allowed select-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-slate-600 mb-1">Madrasa Code (Auto)</label>
-                        <input
-                          type="text"
-                          readOnly
-                          disabled
-                          value={madrasaCode}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-emerald-800 font-mono font-bold cursor-not-allowed select-none"
-                        />
-                      </div>
-                    </div>
+                    {renderMadrasaCodeControl()}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
@@ -1384,7 +1670,12 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
 
                     <button
                       type="submit"
-                      className="w-full py-3 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 mt-4"
+                      disabled={!activeTargetMadrasa}
+                      className={`w-full py-3 rounded-xl text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 mt-4 ${
+                        !activeTargetMadrasa
+                          ? 'bg-slate-400 cursor-not-allowed'
+                          : 'bg-[#064E3B] hover:bg-[#042F24] cursor-pointer'
+                      }`}
                     >
                       <span>Submit Usthad Registration</span>
                       <ArrowRight className="w-4 h-4" />
@@ -1411,6 +1702,8 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
 
                     {(!lookupResult || lookupResult.status === 'not_found') && (
                       <form onSubmit={handleAlreadyJoinedLookup} className="space-y-3">
+                        {renderMadrasaCodeControl()}
+
                         <div>
                           <label className="block font-semibold text-slate-700 mb-1">Student Full Name *</label>
                           <input
@@ -1476,10 +1769,11 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
 
                             <button
                               onClick={() => {
-                                persistSession('student', lookupResult.record);
+                                const navMad = activeTargetMadrasa?.code || effectiveMadrasaCode || madrasaCode;
+                                persistSession('student', lookupResult.record, true, activeTargetMadrasa);
                                 onNavigate({
                                   view: 'student',
-                                  madrasaCode: madrasaCode,
+                                  madrasaCode: navMad,
                                   studentId: lookupResult.record.id
                                 });
                               }}
@@ -1532,7 +1826,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                             <div>
                               <h4 className="font-bold text-red-950 text-xs sm:text-sm">No Active Student Record Found</h4>
                               <p className="text-[11px] text-red-700 mt-1">
-                                No student profile was found matching "{alreadyName}" and "{alreadyPhone}" for Madrasa {madrasaCode}. The profile may not exist or was removed.
+                                No student profile was found matching "{alreadyName}" and "{alreadyPhone}" for Madrasa {effectiveMadrasaCode}. The profile may not exist or was removed.
                               </p>
                             </div>
                             <button
@@ -1564,28 +1858,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block font-semibold text-slate-600 mb-1">Madrasa Name (Auto)</label>
-                        <input
-                          type="text"
-                          readOnly
-                          disabled
-                          value={currentMadrasa?.name || madrasaCode}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-medium cursor-not-allowed select-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-slate-600 mb-1">Madrasa Code (Auto)</label>
-                        <input
-                          type="text"
-                          readOnly
-                          disabled
-                          value={madrasaCode}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-emerald-800 font-mono font-bold cursor-not-allowed select-none"
-                        />
-                      </div>
-                    </div>
+                    {renderMadrasaCodeControl()}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
@@ -1705,7 +1978,7 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
                           <span>No Classes Assigned Yet</span>
                         </div>
                         <p className="text-[11px] text-amber-800 leading-snug">
-                          No Usthads have registered or assigned teaching classes for {currentMadrasa?.name || madrasaCode} yet.
+                          No Usthads have registered or assigned teaching classes for {activeTargetMadrasa?.name || effectiveMadrasaCode} yet.
                           Usthads must register and assign classes first so students can select them.
                         </p>
                       </div>
@@ -1760,9 +2033,9 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
 
                     <button
                       type="submit"
-                      disabled={availableClasses.length === 0}
+                      disabled={availableClasses.length === 0 || !activeTargetMadrasa}
                       className={`w-full py-3 rounded-xl text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 mt-4 ${
-                        availableClasses.length === 0
+                        availableClasses.length === 0 || !activeTargetMadrasa
                           ? 'bg-slate-400 cursor-not-allowed'
                           : 'bg-[#064E3B] hover:bg-[#042F24] cursor-pointer'
                       }`}
@@ -1779,6 +2052,42 @@ export default function JoinLandingPage({ madrasaCode, initialRoleWindow, onClea
           </div>
         )}
       </div>
+
+      {/* Confirmation Guard Modal before unlocking Madrasa Code edit in Student Flow */}
+      {showStudentCodeConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-amber-200 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="font-black text-slate-900 text-base">Change Madrasa Code?</h4>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  Are you sure you want to change the Madrasa Code? Changing this connects your registration to a different madrasa.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowStudentCodeConfirm(false)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmStudentCodeEdit}
+                className="px-4 py-2 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm transition cursor-pointer"
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

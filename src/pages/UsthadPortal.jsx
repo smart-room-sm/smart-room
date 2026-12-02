@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import { sortStudentsBoysFirst } from '../utils/sorting';
+import { upsertSavedSession, clearActiveUserSession } from '../utils/sessions';
 import Avatar from '../components/Avatar';
 import ImageCropperModal from '../components/ImageCropperModal';
 import MarkCardModal from '../components/MarkCardModal';
@@ -112,32 +113,21 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
 
   // Switch Account (preserves saved profile card in Welcome Back while clearing auto-entry)
   const handleSwitchAccount = () => {
-    try {
-      const currMad = (madrasaCode || '').trim().toUpperCase();
-      if (currentUsthad && !isSadarViewing) {
-        const profilesKey = `smart_room_sessions_${currMad}`;
-        const existingRaw = localStorage.getItem(profilesKey);
-        const existing = existingRaw ? JSON.parse(existingRaw) : [];
-        const list = Array.isArray(existing) ? existing : [];
-        const entry = {
-          role: 'usthad',
-          madrasaCode: currMad,
-          recordId: currentUsthad.id,
-          name: currentUsthad.name,
-          phone: currentUsthad.phone,
-          photo_url: currentUsthad.photo_url || null,
-          updatedAt: new Date().toISOString()
-        };
-        const filtered = list.filter(p => !(p && p.role === 'usthad' && p.recordId === currentUsthad.id));
-        localStorage.setItem(profilesKey, JSON.stringify([entry, ...filtered]));
-      }
-      localStorage.removeItem(`smart_room_session_${currMad}`);
-      localStorage.removeItem('smart_room_user_session');
-    } catch (e) {
-      console.error(e);
+    const currMad = (madrasaCode || '').trim().toUpperCase();
+    if (currentUsthad && !isSadarViewing) {
+      upsertSavedSession({
+        role: 'usthad',
+        madrasaCode: currMad,
+        madrasaName: madrasa?.name || `Madrasa ${currMad}`,
+        recordId: currentUsthad.id,
+        name: currentUsthad.name,
+        phone: currentUsthad.phone,
+        photo_url: currentUsthad.photo_url || null
+      }, false);
     }
+    clearActiveUserSession(currMad);
     if (onNavigate) {
-      onNavigate({ view: 'join', madrasaCode, isJoin: true });
+      onNavigate({ view: 'join', madrasaCode, isJoin: true, fromSuperAdmin: false });
     } else {
       window.location.search = `?madrasa=${madrasaCode}&join=true`;
     }

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import Avatar from '../components/Avatar';
+import { upsertSavedSession, clearActiveUserSession } from '../utils/sessions';
 import ImageCropperModal from '../components/ImageCropperModal';
 import MarkCardModal from '../components/MarkCardModal';
 import {
@@ -126,32 +127,21 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
   };
 
   const handleSwitchAccount = () => {
-    try {
-      const currMad = (madrasaCode || '').trim().toUpperCase();
-      if (student) {
-        const profilesKey = `smart_room_sessions_${currMad}`;
-        const existingRaw = localStorage.getItem(profilesKey);
-        const existing = existingRaw ? JSON.parse(existingRaw) : [];
-        const list = Array.isArray(existing) ? existing : [];
-        const entry = {
-          role: 'student',
-          madrasaCode: currMad,
-          recordId: student.id,
-          name: student.name,
-          phone: student.phone,
-          photo_url: student.photo_url || null,
-          updatedAt: new Date().toISOString()
-        };
-        const filtered = list.filter(p => !(p && p.role === 'student' && p.recordId === student.id));
-        localStorage.setItem(profilesKey, JSON.stringify([entry, ...filtered]));
-      }
-      localStorage.removeItem(`smart_room_session_${currMad}`);
-      localStorage.removeItem('smart_room_user_session');
-    } catch (e) {
-      console.error(e);
+    const currMad = (madrasaCode || '').trim().toUpperCase();
+    if (student) {
+      upsertSavedSession({
+        role: 'student',
+        madrasaCode: currMad,
+        madrasaName: madrasa?.name || `Madrasa ${currMad}`,
+        recordId: student.id,
+        name: student.name,
+        phone: student.phone,
+        photo_url: student.photo_url || null
+      }, false);
     }
+    clearActiveUserSession(currMad);
     if (onNavigate) {
-      onNavigate({ view: 'join', madrasaCode, isJoin: true });
+      onNavigate({ view: 'join', madrasaCode, isJoin: true, fromSuperAdmin: false });
     } else {
       window.location.search = `?madrasa=${madrasaCode}&join=true`;
     }
