@@ -188,10 +188,11 @@ export function resolveFallbackPwaContext() {
 }
 
 /**
- * Dynamically update <link rel="manifest">, document.title, and iOS meta title
- * so installing the PWA preserves the exact Madrasa / Portal / Role start_url & name.
+ * Dynamically update <link rel="manifest">, document.title, and iOS/mobile meta titles
+ * so installing the PWA preserves the active Madrasa / Portal / Role start_url
+ * while keeping the app install name strictly locked to "SMART ROOM".
  */
-export function updateDynamicManifest({ routeState, activeMadrasa, activeTeacher, activeStudent }) {
+export function updateDynamicManifest({ routeState, activeMadrasa }) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
   try {
@@ -202,42 +203,26 @@ export function updateDynamicManifest({ routeState, activeMadrasa, activeTeacher
     const madrasaDisplay = activeMadrasa?.name || (madrasaCode ? `Madrasa ${madrasaCode}` : 'SMART ROOM');
 
     let relativeStartUrl = '/';
-    let appName = 'SMART ROOM - Madrasa Management System';
-    let shortName = 'SMART ROOM';
+    // Always lock PWA home-screen install name & title strictly to "SMART ROOM"
+    // regardless of which madrasa, usthad, or student portal initiates installation.
+    const appName = 'SMART ROOM';
+    const shortName = 'SMART ROOM';
 
     if (madrasaCode) {
       relativeStartUrl = buildRouteUrl(routeState);
-
-      if (routeState.role === 'madrasa_admin') {
-        appName = `${madrasaDisplay} - Sadar Usthad Portal`;
-        shortName = `${madrasaCode} Sadar`;
-      } else if (routeState.teacher) {
-        const tName = activeTeacher?.name;
-        appName = tName ? `${tName} - ${madrasaDisplay}` : `${madrasaDisplay} - Usthad Portal`;
-        shortName = tName ? tName.slice(0, 22) : `${madrasaCode} Usthad`;
-      } else if (routeState.student) {
-        const sName = activeStudent?.name;
-        appName = sName ? `${sName} - ${madrasaDisplay}` : `${madrasaDisplay} - Student Portal`;
-        shortName = sName ? sName.slice(0, 22) : `${madrasaCode} Student`;
-      } else if (routeState.roleWindow === 'usthad') {
-        appName = `${madrasaDisplay} - Usthad Portal`;
-        shortName = `${madrasaCode} Usthad`;
-      } else if (routeState.roleWindow === 'student') {
-        appName = `${madrasaDisplay} - Student Portal`;
-        shortName = `${madrasaCode} Student`;
-      } else {
-        appName = `${madrasaDisplay} - SMART ROOM`;
-        shortName = madrasaCode.length <= 16 ? madrasaCode : 'SMART ROOM';
-      }
     }
 
     const startUrl = `${origin}${relativeStartUrl}`;
 
-    // Update page & iOS Home Screen title
+    // Lock page, iOS Home Screen, and Android application titles to "SMART ROOM"
     document.title = appName;
     const appleTitleEl = document.querySelector('meta[name="apple-mobile-web-app-title"]');
     if (appleTitleEl) {
       appleTitleEl.setAttribute('content', shortName);
+    }
+    const appNameMetaEl = document.querySelector('meta[name="application-name"]');
+    if (appNameMetaEl) {
+      appNameMetaEl.setAttribute('content', appName);
     }
 
     const manifestPayload = {

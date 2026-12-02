@@ -10,6 +10,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SMART ROOM" />
+    <meta name="application-name" content="SMART ROOM" />
     <meta name="mobile-web-app-capable" content="yes" />
     <link id="app-manifest" rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/logo-icon.jpg" />
@@ -37,20 +38,19 @@
 
           if (startPath !== '/') {
             var origin = window.location.origin;
-            var madrasaCode = (new URLSearchParams(startPath.split('?')[1] || '').get('madrasa') || '').toUpperCase();
             var manifestLink = document.getElementById('app-manifest');
             if (manifestLink) {
               var isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
               if (!isLocal && window.location.protocol === 'https:' && navigator.onLine) {
                 manifestLink.setAttribute(
                   'href',
-                  '/api/manifest?start_url=' + encodeURIComponent(startPath) + '&name=' + encodeURIComponent('SMART ROOM - ' + (madrasaCode || 'Portal')) + '&short_name=' + encodeURIComponent(madrasaCode || 'SMART ROOM')
+                  '/api/manifest?start_url=' + encodeURIComponent(startPath)
                 );
               } else {
                 var blob = new Blob([JSON.stringify({
                   id: origin + startPath,
-                  name: 'SMART ROOM - ' + (madrasaCode || 'Madrasa Portal'),
-                  short_name: madrasaCode || 'SMART ROOM',
+                  name: 'SMART ROOM',
+                  short_name: 'SMART ROOM',
                   start_url: origin + startPath,
                   scope: origin + '/',
                   display: 'standalone',

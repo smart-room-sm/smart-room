@@ -5,15 +5,9 @@ export default function handler(req, res) {
     const safeStartPath =
       rawStartUrl.startsWith('/') && !rawStartUrl.startsWith('//') ? rawStartUrl : '/';
 
-    const appName =
-      typeof req.query?.name === 'string' && req.query.name.trim()
-        ? req.query.name.trim().slice(0, 80)
-        : 'SMART ROOM - Madrasa Management System';
-
-    const shortName =
-      typeof req.query?.short_name === 'string' && req.query.short_name.trim()
-        ? req.query.short_name.trim().slice(0, 30)
-        : 'SMART ROOM';
+    // Lock PWA install name strictly to "SMART ROOM" across every portal and session.
+    const appName = 'SMART ROOM';
+    const shortName = 'SMART ROOM';
 
     const proto = req.headers['x-forwarded-proto'] || 'https';
     const host = req.headers['x-forwarded-host'] || req.headers.host || '';
@@ -51,7 +45,7 @@ export default function handler(req, res) {
     res.status(200).send(JSON.stringify(manifest, null, 2));
   } catch (err) {
     res.status(200).json({
-      name: 'SMART ROOM - Madrasa Management System',
+      name: 'SMART ROOM',
       short_name: 'SMART ROOM',
       start_url: '/',
       display: 'standalone',
