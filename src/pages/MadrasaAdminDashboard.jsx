@@ -1,7 +1,13 @@
 import React, { useState, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import { sortStudentsBoysFirst } from '../utils/sorting';
-import { upsertSavedSession, clearActiveUserSession } from '../utils/sessions';
+import {
+  upsertSavedSession,
+  clearActiveUserSession,
+  isRecordApproved,
+  isRecordPending,
+  isRecordRemoved
+} from '../utils/sessions';
 import Avatar from '../components/Avatar';
 import ImageCropperModal from '../components/ImageCropperModal';
 import ConfirmRemoveModal from '../components/ConfirmRemoveModal';
@@ -98,13 +104,13 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
   const [receiptModalData, setReceiptModalData] = useState(null);
 
   // Filter isolated data for this madrasa, strictly excluding removed records
-  const madrasaTeachers = teachers.filter(t => t.madrasa_code === madrasa.code && t.status !== 'Removed');
-  const pendingTeachers = madrasaTeachers.filter(t => t.approvalStatus === 'Pending');
-  const activeTeachers = madrasaTeachers.filter(t => t.approvalStatus === 'Approved');
+  const madrasaTeachers = teachers.filter(t => t.madrasa_code === madrasa.code && !isRecordRemoved(t));
+  const pendingTeachers = madrasaTeachers.filter(isRecordPending);
+  const activeTeachers = madrasaTeachers.filter(isRecordApproved);
 
-  const madrasaStudents = students.filter(s => s.madrasa_code === madrasa.code && s.status !== 'Removed');
-  const pendingStudents = madrasaStudents.filter(s => s.approvalStatus === 'Pending Usthad Approval');
-  const approvedStudents = madrasaStudents.filter(s => s.approvalStatus === 'Approved');
+  const madrasaStudents = students.filter(s => s.madrasa_code === madrasa.code && !isRecordRemoved(s));
+  const pendingStudents = madrasaStudents.filter(isRecordPending);
+  const approvedStudents = madrasaStudents.filter(isRecordApproved);
 
   // Today attendance stats
   const todayStr = new Date().toISOString().split('T')[0];

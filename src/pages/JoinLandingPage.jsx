@@ -4,8 +4,13 @@ import { BrandLogo } from '../components/BrandLogo';
 import Avatar from '../components/Avatar';
 import {
   normalizePhone,
+  phonesMatch,
   normalizeName,
   nameTokensMatch,
+  isRecordApproved,
+  isRecordRejected,
+  isRecordRemoved,
+  getNormalizedApprovalStatus,
   readAllSavedSessions,
   upsertSavedSession,
   writeUnifiedSessions,
@@ -109,6 +114,15 @@ export default function JoinLandingPage({
       explicitMadrasaObj?.name ||
       activeTargetMadrasa?.name ||
       (codeToUse ? `Madrasa ${codeToUse}` : '');
+    const isPrivileged = role === 'superadmin' || role === 'sadar';
+    const approvedFlag = isPrivileged ? true : isRecordApproved(record);
+    const statusVal = isPrivileged
+      ? 'approved'
+      : approvedFlag
+        ? 'approved'
+        : isRecordRejected(record)
+          ? 'rejected'
+          : 'pending';
     const updatedList = upsertSavedSession({
       role,
       madrasaCode: role === 'superadmin' ? 'ALL' : codeToUse,
@@ -116,7 +130,9 @@ export default function JoinLandingPage({
       recordId: record.id,
       name: record.name,
       phone: record.phone,
-      photo_url: record.photo_url || null
+      photo_url: record.photo_url || null,
+      status: statusVal,
+      approved: approvedFlag
     }, makeActive);
     setSavedProfiles(updatedList);
   };
@@ -240,6 +256,34 @@ export default function JoinLandingPage({
     setTimeout(() => madrasaCodeInputRef.current?.focus(), 40);
   };
 
+  // Shared normalized lookup: matches by ID or normalized phone + name, preferring Approved records
+  const findBestMatchingRecord = (recordsList, madCodeUpper, { recordId, phone, name } = {}) => {
+    if (!Array.isArray(recordsList) || !madCodeUpper) return null;
+    const scoped = recordsList.filter(
+      r => r && !isRecordRemoved(r) && (r.madrasa_code || '').trim().toUpperCase() === madCodeUpper
+    );
+    const byId = recordId ? scoped.find(r => r.id === recordId) : null;
+    if (byId && isRecordApproved(byId)) return byId;
+
+    const normQueryPhone = normalizePhone(phone);
+    const matches = scoped.filter(r => {
+      if (!normQueryPhone || !phonesMatch(r.phone, normQueryPhone)) return false;
+      return name ? nameTokensMatch(r.name, name) : true;
+    });
+    if (matches.length > 0) {
+      matches.sort((a, b) => {
+        const rank = (rec) => (isRecordApproved(rec) ? 2 : isRecordRejected(rec) ? 0 : 1);
+        const diff = rank(b) - rank(a);
+        if (diff !== 0) return diff;
+        return (b.created_at || '').localeCompare(a.created_at || '');
+      });
+      if (!byId || isRecordApproved(matches[0])) {
+        return matches[0];
+      }
+    }
+    return byId;
+  };
+
   // Resolve a saved profile across ANY madrasa (or MAIN ADMIN) against live Firestore records
   const resolveSavedProfileRecord = (profile) => {
     if (!profile) return null;
@@ -254,26 +298,12 @@ export default function JoinLandingPage({
     if (profile.role === 'sadar') {
       return madrasas.find(m => (m.code || '').trim().toUpperCase() === profileMadUpper) || null;
     }
-    const normPhone = normalizePhone(profile.phone);
-    if (profile.role === 'usthad') {
-      return teachers.find(t => {
-        const matchMadrasa = (t.madrasa_code || '').trim().toUpperCase() === profileMadUpper;
-        if (!matchMadrasa || t.status === 'Removed') return false;
-        if (profile.recordId && t.id === profile.recordId) return true;
-        const tPhone = normalizePhone(t.phone);
-        const phoneMatches = tPhone && normPhone && (tPhone === normPhone || tPhone.endsWith(normPhone) || normPhone.endsWith(tPhone));
-        return phoneMatches && nameTokensMatch(t.name, profile.name);
-      }) || null;
-    } else {
-      return students.find(s => {
-        const matchMadrasa = (s.madrasa_code || '').trim().toUpperCase() === profileMadUpper;
-        if (!matchMadrasa || s.status === 'Removed') return false;
-        if (profile.recordId && s.id === profile.recordId) return true;
-        const sPhone = normalizePhone(s.phone);
-        const phoneMatches = sPhone && normPhone && (sPhone === normPhone || sPhone.endsWith(normPhone) || normPhone.endsWith(sPhone));
-        return phoneMatches && nameTokensMatch(s.name, profile.name);
-      }) || null;
-    }
+    const pool = profile.role === 'usthad' ? teachers : students;
+    return findBestMatchingRecord(pool, profileMadUpper, {
+      recordId: profile.recordId,
+      phone: profile.phone,
+      name: profile.name
+    });
   };
 
   // Handle clicking a saved profile card on the unified "Welcome back" screen
@@ -309,7 +339,9 @@ export default function JoinLandingPage({
     const targetRecord = liveRecord || {
       id: profile.recordId,
       name: profile.name,
-      phone: profile.phone
+      phone: profile.phone,
+      status: profile.status,
+      approved: profile.approved
     };
 
     if (!liveRecord && ((profile.role === 'usthad' && dataLoaded?.teachers) || (profile.role === 'student' && dataLoaded?.students))) {
@@ -318,7 +350,8 @@ export default function JoinLandingPage({
       return;
     }
 
-    const isApproved = liveRecord && (liveRecord.approvalStatus === 'Approved' || liveRecord.status === 'Active');
+    const isApproved = liveRecord ? isRecordApproved(liveRecord) : isRecordApproved(targetRecord);
+    const isRejected = liveRecord ? isRecordRejected(liveRecord) : isRecordRejected(targetRecord);
 
     const updatedList = upsertSavedSession({
       role: profile.role,
@@ -327,11 +360,13 @@ export default function JoinLandingPage({
       recordId: targetRecord.id,
       name: targetRecord.name,
       phone: targetRecord.phone,
-      photo_url: liveRecord?.photo_url || profile.photo_url || null
+      photo_url: liveRecord?.photo_url || profile.photo_url || null,
+      status: isApproved ? 'approved' : isRejected ? 'rejected' : 'pending',
+      approved: isApproved
     }, true);
     setSavedProfiles(updatedList);
 
-    if (isApproved) {
+    if (isApproved && liveRecord) {
       setIsAutoNavigating(true);
       onNavigate({
         view: profile.role === 'usthad' ? 'teacher' : 'student',
@@ -348,7 +383,7 @@ export default function JoinLandingPage({
       setAlreadyPhone(targetRecord.phone || '');
       setLookupResult({
         type: profile.role,
-        status: 'pending',
+        status: isRejected ? 'rejected' : 'pending',
         record: liveRecord || targetRecord
       });
       setShowNewSessionChooser(false);
@@ -372,21 +407,155 @@ export default function JoinLandingPage({
     }
   }, [currMadrasaUpper, initialRoleWindow, isMainAdminContext, isAccountSwitcher]);
 
-  // Prune any saved profiles that were removed in Firestore once collections load (across all madrasas)
+  // Real-time sync: prune removed profiles and sync live Firestore approval status & metadata into saved sessions
   useEffect(() => {
     if (!dataLoaded?.madrasas || !dataLoaded?.teachers || !dataLoaded?.students) return;
     const current = readAllSavedSessions();
     if (current.length === 0) return;
 
-    const valid = current.filter(profile => resolveSavedProfileRecord(profile) !== null);
-    if (valid.length !== current.length) {
-      writeUnifiedSessions(valid);
-      setSavedProfiles(valid);
-      if (valid.length === 0 && screenMode === 'welcome_back') {
+    let changed = false;
+    const synced = [];
+
+    for (const profile of current) {
+      const liveRecord = resolveSavedProfileRecord(profile);
+      if (!liveRecord) {
+        changed = true;
+        continue;
+      }
+
+      if (profile.role === 'usthad' || profile.role === 'student') {
+        const profileMadCode = (profile.madrasaCode || '').trim().toUpperCase();
+        const liveMad = madrasas.find(m => (m.code || '').trim().toUpperCase() === profileMadCode);
+        const nextStatus = getNormalizedApprovalStatus(liveRecord);
+        const nextApproved = isRecordApproved(liveRecord);
+        const nextMadName = liveMad?.name || profile.madrasaName;
+        const nextPhoto = liveRecord.photo_url || profile.photo_url || null;
+
+        if (
+          profile.status !== nextStatus ||
+          profile.approved !== nextApproved ||
+          profile.recordId !== liveRecord.id ||
+          profile.name !== liveRecord.name ||
+          profile.phone !== liveRecord.phone ||
+          profile.madrasaName !== nextMadName ||
+          profile.photo_url !== nextPhoto
+        ) {
+          changed = true;
+        }
+
+        synced.push({
+          ...profile,
+          recordId: liveRecord.id,
+          name: liveRecord.name || profile.name,
+          phone: liveRecord.phone || profile.phone,
+          madrasaName: nextMadName,
+          photo_url: nextPhoto,
+          status: nextStatus,
+          approved: nextApproved
+        });
+      } else {
+        synced.push(profile);
+      }
+    }
+
+    if (changed) {
+      writeUnifiedSessions(synced);
+      setSavedProfiles(synced);
+      if (synced.length === 0 && screenMode === 'welcome_back') {
         setScreenMode('role_chooser');
       }
     }
   }, [dataLoaded, madrasas, teachers, students]);
+
+  // Auto-transition in real time once an Usthad or Student on "Pending Approval" or "Submitted" gets approved in Firestore
+  useEffect(() => {
+    // Case A: User is viewing Pending Approval lookup result (via Already Joined or Welcome Back click)
+    if (lookupResult?.record && (lookupResult.status === 'pending' || lookupResult.status === 'rejected')) {
+      const isUsthad = lookupResult.type === 'usthad';
+      if (isUsthad && dataLoaded && !dataLoaded.teachers) return;
+      if (!isUsthad && dataLoaded && !dataLoaded.students) return;
+
+      const recMadUpper = (
+        lookupResult.record.madrasa_code ||
+        activeTargetMadrasa?.code ||
+        effectiveMadrasaCode ||
+        currMadrasaUpper
+      ).trim().toUpperCase();
+      if (!recMadUpper) return;
+
+      const pool = isUsthad ? teachers : students;
+      const liveRec = findBestMatchingRecord(pool, recMadUpper, {
+        recordId: lookupResult.record.id,
+        phone: lookupResult.record.phone || alreadyPhone,
+        name: lookupResult.record.name || alreadyName
+      });
+
+      if (!liveRec) {
+        if ((isUsthad && dataLoaded?.teachers) || (!isUsthad && dataLoaded?.students)) {
+          setLookupResult({ type: lookupResult.type, status: 'not_found' });
+        }
+        return;
+      }
+
+      const liveMadrasa = madrasas.find(m => (m.code || '').trim().toUpperCase() === recMadUpper) || activeTargetMadrasa;
+
+      if (isRecordApproved(liveRec)) {
+        persistSession(lookupResult.type, liveRec, true, liveMadrasa);
+        setLookupResult({ type: lookupResult.type, status: 'approved', record: liveRec });
+        showToast(
+          isUsthad
+            ? `Approved! Entering Usthad Portal for ${liveRec.name}.`
+            : `Approved! Entering Student Portal for ${liveRec.name}.`
+        );
+        setIsAutoNavigating(true);
+        onNavigate({
+          view: isUsthad ? 'teacher' : 'student',
+          madrasaCode: liveMadrasa?.code || recMadUpper,
+          ...(isUsthad ? { teacherId: liveRec.id } : { studentId: liveRec.id })
+        });
+      } else if (isRecordRejected(liveRec) && lookupResult.status !== 'rejected') {
+        persistSession(lookupResult.type, liveRec, false, liveMadrasa);
+        setLookupResult({ type: lookupResult.type, status: 'rejected', record: liveRec });
+      }
+      return;
+    }
+
+    // Case B: User is waiting on the post-registration "Submitted" confirmation card
+    if (submittedSuccess?.id) {
+      const isUsthad = submittedSuccess.type === 'usthad';
+      const recMadUpper = (
+        submittedSuccess.madrasaCode ||
+        activeTargetMadrasa?.code ||
+        effectiveMadrasaCode ||
+        currMadrasaUpper
+      ).trim().toUpperCase();
+      if (!recMadUpper) return;
+
+      const pool = isUsthad ? teachers : students;
+      const liveRec = findBestMatchingRecord(pool, recMadUpper, {
+        recordId: submittedSuccess.id,
+        phone: submittedSuccess.phone,
+        name: submittedSuccess.name
+      });
+
+      if (liveRec && isRecordApproved(liveRec)) {
+        const liveMadrasa = madrasas.find(m => (m.code || '').trim().toUpperCase() === recMadUpper) || activeTargetMadrasa;
+        persistSession(submittedSuccess.type, liveRec, true, liveMadrasa);
+        showToast(
+          isUsthad
+            ? `Approved! Entering Usthad Portal for ${liveRec.name}.`
+            : `Approved! Entering Student Portal for ${liveRec.name}.`
+        );
+        setSubmittedSuccess(null);
+        setIsAutoNavigating(true);
+        onNavigate({
+          view: isUsthad ? 'teacher' : 'student',
+          madrasaCode: liveMadrasa?.code || recMadUpper,
+          ...(isUsthad ? { teacherId: liveRec.id } : { studentId: liveRec.id })
+        });
+      }
+    }
+  }, [teachers, students, madrasas, dataLoaded, lookupResult, submittedSuccess]);
 
   // Check active saved session for immediate auto-entry when visiting a madrasa link directly
   useEffect(() => {
@@ -410,7 +579,11 @@ export default function JoinLandingPage({
 
       const matchedTeacher = resolveSavedProfileRecord(session);
       if (matchedTeacher) {
-        if (matchedTeacher.approvalStatus === 'Approved' || matchedTeacher.status === 'Active') {
+        const liveMad = madrasas.find(
+          m => (m.code || '').trim().toUpperCase() === (matchedTeacher.madrasa_code || currMadrasaUpper).trim().toUpperCase()
+        );
+        if (isRecordApproved(matchedTeacher)) {
+          persistSession('usthad', matchedTeacher, true, liveMad);
           setIsAutoNavigating(true);
           onNavigate({
             view: 'teacher',
@@ -422,7 +595,11 @@ export default function JoinLandingPage({
           setUsthadMode('already');
           setAlreadyName(matchedTeacher.name || session.name || '');
           setAlreadyPhone(matchedTeacher.phone || session.phone || '');
-          setLookupResult({ type: 'usthad', status: 'pending', record: matchedTeacher });
+          setLookupResult({
+            type: 'usthad',
+            status: isRecordRejected(matchedTeacher) ? 'rejected' : 'pending',
+            record: matchedTeacher
+          });
           setScreenMode('role_window');
         }
       } else {
@@ -433,7 +610,11 @@ export default function JoinLandingPage({
 
       const matchedStudent = resolveSavedProfileRecord(session);
       if (matchedStudent) {
-        if (matchedStudent.approvalStatus === 'Approved' || matchedStudent.status === 'Active') {
+        const liveMad = madrasas.find(
+          m => (m.code || '').trim().toUpperCase() === (matchedStudent.madrasa_code || currMadrasaUpper).trim().toUpperCase()
+        );
+        if (isRecordApproved(matchedStudent)) {
+          persistSession('student', matchedStudent, true, liveMad);
           setIsAutoNavigating(true);
           onNavigate({
             view: 'student',
@@ -445,7 +626,11 @@ export default function JoinLandingPage({
           setStudentMode('already');
           setAlreadyName(matchedStudent.name || session.name || '');
           setAlreadyPhone(matchedStudent.phone || session.phone || '');
-          setLookupResult({ type: 'student', status: 'pending', record: matchedStudent });
+          setLookupResult({
+            type: 'student',
+            status: isRecordRejected(matchedStudent) ? 'rejected' : 'pending',
+            record: matchedStudent
+          });
           setScreenMode('role_window');
         }
       } else {
@@ -640,7 +825,9 @@ export default function JoinLandingPage({
       phone: usthadPhone.trim(),
       classes: usthadClasses,
       approvalStatus: 'Pending',
-      status: 'Pending'
+      status: 'pending',
+      approved: false,
+      isApproved: false
     };
 
     const res = await registerUsthad(payload);
@@ -648,12 +835,17 @@ export default function JoinLandingPage({
       persistSession('usthad', {
         id: res.id,
         name: usthadName.trim(),
-        phone: usthadPhone.trim()
+        phone: usthadPhone.trim(),
+        status: 'pending',
+        approved: false
       }, true, activeTargetMadrasa);
       confetti({ particleCount: 70, spread: 60 });
       setSubmittedSuccess({
         type: 'usthad',
-        name: usthadName,
+        id: res.id,
+        madrasaCode: activeTargetMadrasa.code.toUpperCase(),
+        phone: usthadPhone.trim(),
+        name: usthadName.trim(),
         classes: usthadClasses
       });
     }
@@ -694,12 +886,17 @@ export default function JoinLandingPage({
       persistSession('student', {
         id: res.id,
         name: studentName.trim(),
-        phone: studentPhone.trim()
+        phone: studentPhone.trim(),
+        status: 'pending',
+        approved: false
       }, true, activeTargetMadrasa);
       confetti({ particleCount: 80, spread: 70 });
       setSubmittedSuccess({
         type: 'student',
-        name: studentName,
+        id: res.id,
+        madrasaCode: activeTargetMadrasa.code.toUpperCase(),
+        phone: studentPhone.trim(),
+        name: studentName.trim(),
         gender: gender,
         roll_number: rollNumber,
         class_name: selectedClass,
@@ -727,53 +924,29 @@ export default function JoinLandingPage({
       return;
     }
 
-    if (roleChoice === 'usthad') {
-      const match = teachers.find(t => {
-        const matchMadrasa = (t.madrasa_code || '').trim().toUpperCase() === effectiveMadrasaCode;
-        if (!matchMadrasa) return false;
+    const targetType = roleChoice === 'usthad' ? 'usthad' : 'student';
+    const pool = targetType === 'usthad' ? teachers : students;
+    const match = findBestMatchingRecord(pool, effectiveMadrasaCode, {
+      phone: alreadyPhone,
+      name: alreadyName
+    });
 
-        const tPhone = normalizePhone(t.phone);
-        const phoneMatches = tPhone && normQueryPhone && (tPhone === normQueryPhone || tPhone.endsWith(normQueryPhone) || normQueryPhone.endsWith(tPhone));
-        const nameMatches = nameTokensMatch(t.name, alreadyName);
-
-        return phoneMatches && nameMatches;
-      });
-
-      if (match) {
-        persistSession('usthad', match, true, activeTargetMadrasa);
-        if (match.approvalStatus === 'Approved') {
-          setLookupResult({ type: 'usthad', status: 'approved', record: match });
-          showToast(`Welcome back, Usthad ${match.name}!`);
-        } else {
-          setLookupResult({ type: 'usthad', status: 'pending', record: match });
-        }
+    if (match) {
+      persistSession(targetType, match, true, activeTargetMadrasa);
+      if (isRecordApproved(match)) {
+        setLookupResult({ type: targetType, status: 'approved', record: match });
+        showToast(
+          targetType === 'usthad'
+            ? `Welcome back, Usthad ${match.name}!`
+            : `Welcome back, ${match.name}!`
+        );
+      } else if (isRecordRejected(match)) {
+        setLookupResult({ type: targetType, status: 'rejected', record: match });
       } else {
-        setLookupResult({ type: 'usthad', status: 'not_found' });
+        setLookupResult({ type: targetType, status: 'pending', record: match });
       }
     } else {
-      // Student lookup
-      const match = students.find(s => {
-        const matchMadrasa = (s.madrasa_code || '').trim().toUpperCase() === effectiveMadrasaCode;
-        if (!matchMadrasa) return false;
-
-        const sPhone = normalizePhone(s.phone);
-        const phoneMatches = sPhone && normQueryPhone && (sPhone === normQueryPhone || sPhone.endsWith(normQueryPhone) || normQueryPhone.endsWith(sPhone));
-        const nameMatches = nameTokensMatch(s.name, alreadyName);
-
-        return phoneMatches && nameMatches;
-      });
-
-      if (match) {
-        persistSession('student', match, true, activeTargetMadrasa);
-        if (match.approvalStatus === 'Approved') {
-          setLookupResult({ type: 'student', status: 'approved', record: match });
-          showToast(`Welcome back, ${match.name}!`);
-        } else {
-          setLookupResult({ type: 'student', status: 'pending', record: match });
-        }
-      } else {
-        setLookupResult({ type: 'student', status: 'not_found' });
-      }
+      setLookupResult({ type: targetType, status: 'not_found' });
     }
   };
 
@@ -1028,7 +1201,7 @@ export default function JoinLandingPage({
                       : isSadar
                         ? !!liveRecord
                         : liveRecord
-                          ? (liveRecord.approvalStatus === 'Approved' || liveRecord.status === 'Active')
+                          ? isRecordApproved(liveRecord)
                           : null;
                     const displayName = isSuperAdmin
                       ? (profile.name || 'Main Admin')
@@ -1527,7 +1700,34 @@ export default function JoinLandingPage({
                           </div>
                         )}
 
-                        {/* CASE 3: NOT FOUND / REMOVED */}
+                        {/* CASE 3: REJECTED */}
+                        {lookupResult.status === 'rejected' && (
+                          <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-3">
+                            <div className="flex items-center gap-2">
+                              <AlertCircle className="w-5 h-5 text-red-600" />
+                              <div>
+                                <h4 className="font-black text-red-950 text-sm">
+                                  {lookupResult.type === 'usthad' ? 'Registration Declined' : 'Enrollment Declined'}
+                                </h4>
+                                <span className="text-[11px] text-red-700">
+                                  {lookupResult.type === 'usthad'
+                                    ? 'This Usthad request was declined by Sadar Usthad'
+                                    : 'This student request was declined by Class Usthad'}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={returnToSessionHome}
+                              className="w-full py-2 px-3 rounded-xl border border-red-300 hover:bg-red-100 text-red-900 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5 text-red-700" />
+                              <span>Back / Switch Account</span>
+                            </button>
+                          </div>
+                        )}
+
+                        {/* CASE 4: NOT FOUND / REMOVED */}
                         {lookupResult.status === 'not_found' && (
                           <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-3 text-center">
                             <AlertCircle className="w-8 h-8 text-red-500 mx-auto" />
@@ -1819,7 +2019,34 @@ export default function JoinLandingPage({
                           </div>
                         )}
 
-                        {/* CASE 3: NOT FOUND / REMOVED */}
+                        {/* CASE 3: REJECTED */}
+                        {lookupResult.status === 'rejected' && (
+                          <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-3">
+                            <div className="flex items-center gap-2">
+                              <AlertCircle className="w-5 h-5 text-red-600" />
+                              <div>
+                                <h4 className="font-black text-red-950 text-sm">
+                                  {lookupResult.type === 'usthad' ? 'Registration Declined' : 'Enrollment Declined'}
+                                </h4>
+                                <span className="text-[11px] text-red-700">
+                                  {lookupResult.type === 'usthad'
+                                    ? 'This Usthad request was declined by Sadar Usthad'
+                                    : 'This student request was declined by Class Usthad'}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={returnToSessionHome}
+                              className="w-full py-2 px-3 rounded-xl border border-red-300 hover:bg-red-100 text-red-900 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5 text-red-700" />
+                              <span>Back / Switch Account</span>
+                            </button>
+                          </div>
+                        )}
+
+                        {/* CASE 4: NOT FOUND / REMOVED */}
                         {lookupResult.status === 'not_found' && (
                           <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-3 text-center">
                             <AlertCircle className="w-8 h-8 text-red-500 mx-auto" />

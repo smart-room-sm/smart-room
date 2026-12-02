@@ -10,8 +10,66 @@ export const LEGACY_ADMINS_KEY = 'smart_room_admins_persist';
 
 export function normalizePhone(p) {
   if (!p) return '';
-  const digits = String(p).replace(/\D/g, '');
-  return digits.length >= 10 ? digits.slice(-10) : digits;
+  let digits = String(p).replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('91') && digits.length > 10) {
+    digits = digits.slice(2);
+  }
+  digits = digits.replace(/^0+/, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+export function phonesMatch(p1, p2) {
+  const n1 = normalizePhone(p1);
+  const n2 = normalizePhone(p2);
+  if (!n1 || !n2) return false;
+  if (n1 === n2) return true;
+  if (n1.length >= 8 && n2.length >= 8) {
+    return n1.endsWith(n2) || n2.endsWith(n1);
+  }
+  return false;
+}
+
+export function isRecordRemoved(record) {
+  return String(record?.status || '').trim().toLowerCase() === 'removed';
+}
+
+export function isRecordApproved(record) {
+  if (!record || isRecordRemoved(record)) return false;
+  if (record.approved === true || record.isApproved === true) return true;
+  const statusNorm = String(record.status || '').trim().toLowerCase();
+  const approvalNorm = String(record.approvalStatus || '').trim().toLowerCase();
+  return (
+    statusNorm === 'approved' ||
+    statusNorm === 'active' ||
+    approvalNorm === 'approved' ||
+    approvalNorm === 'active'
+  );
+}
+
+export function isRecordRejected(record) {
+  if (!record || isRecordApproved(record)) return false;
+  const statusNorm = String(record.status || '').trim().toLowerCase();
+  const approvalNorm = String(record.approvalStatus || '').trim().toLowerCase();
+  return (
+    statusNorm === 'rejected' ||
+    statusNorm === 'inactive' ||
+    statusNorm === 'declined' ||
+    approvalNorm === 'rejected' ||
+    approvalNorm === 'declined'
+  );
+}
+
+export function isRecordPending(record) {
+  if (!record || isRecordRemoved(record)) return false;
+  return !isRecordApproved(record) && !isRecordRejected(record);
+}
+
+export function getNormalizedApprovalStatus(record) {
+  if (!record || isRecordRemoved(record)) return 'removed';
+  if (isRecordApproved(record)) return 'approved';
+  if (isRecordRejected(record)) return 'rejected';
+  return 'pending';
 }
 
 export function normalizeName(n) {
@@ -26,7 +84,12 @@ export function nameTokensMatch(name1, name2) {
   if (n1 === n2 || n1.includes(n2) || n2.includes(n1)) return true;
   const words1 = n1.split(' ').filter(w => w.length > 2);
   const words2 = n2.split(' ').filter(w => w.length > 2);
-  return words1.some(w1 => words2.some(w2 => w1.includes(w2) || w2.includes(w1)));
+  if (words1.length > 0 && words2.length > 0) {
+    return words1.some(w1 => words2.some(w2 => w1.includes(w2) || w2.includes(w1)));
+  }
+  const all1 = n1.split(' ').filter(Boolean);
+  const all2 = n2.split(' ').filter(Boolean);
+  return all1.some(w1 => all2.some(w2 => w1 === w2));
 }
 
 function isSameProfile(a, b) {
@@ -37,9 +100,7 @@ function isSameProfile(a, b) {
   const madB = (b.madrasaCode || '').trim().toUpperCase();
   if (madA !== madB) return false;
   if (a.recordId && b.recordId && a.recordId === b.recordId) return true;
-  const pA = normalizePhone(a.phone);
-  const pB = normalizePhone(b.phone);
-  return !!(pA && pB && pA === pB && nameTokensMatch(a.name, b.name));
+  return !!(phonesMatch(a.phone, b.phone) && nameTokensMatch(a.name, b.name));
 }
 
 function sanitizeProfileEntry(entry) {
@@ -50,6 +111,16 @@ function sanitizeProfileEntry(entry) {
       ? 'ALL'
       : (entry.madrasaCode || '').trim().toUpperCase();
   if (entry.role !== 'superadmin' && !madrasaCode) return null;
+
+  const isPrivileged = entry.role === 'superadmin' || entry.role === 'sadar';
+  const normalizedStatus = isPrivileged
+    ? 'approved'
+    : isRecordApproved(entry)
+      ? 'approved'
+      : isRecordRejected(entry)
+        ? 'rejected'
+        : 'pending';
+
   return {
     role: entry.role,
     madrasaCode,
@@ -58,6 +129,8 @@ function sanitizeProfileEntry(entry) {
     name: entry.name || (entry.role === 'superadmin' ? 'Main Admin' : 'User'),
     phone: entry.phone || '',
     photo_url: entry.photo_url || null,
+    status: normalizedStatus,
+    approved: normalizedStatus === 'approved',
     updatedAt: entry.updatedAt || new Date().toISOString()
   };
 }
@@ -77,12 +150,23 @@ export function readAllSavedSessions() {
       if (idx === -1) {
         merged.push(clean);
       } else {
-        // Keep newer or richer metadata
+        const existing = merged[idx];
+        const existingApproved = existing.approved === true || existing.status === 'approved';
+        const cleanApproved = clean.approved === true || clean.status === 'approved';
+        const finalApproved = existingApproved || cleanApproved;
+        const newerTimestamp =
+          (clean.updatedAt || '') > (existing.updatedAt || '') ? clean.updatedAt : existing.updatedAt;
+        // Never overwrite an approved status with an older pending status
+        const base = existingApproved && !cleanApproved ? clean : existing;
+        const top = existingApproved && !cleanApproved ? existing : clean;
         merged[idx] = {
-          ...merged[idx],
-          ...clean,
-          madrasaName: clean.madrasaName || merged[idx].madrasaName,
-          photo_url: clean.photo_url || merged[idx].photo_url
+          ...base,
+          ...top,
+          madrasaName: clean.madrasaName || existing.madrasaName,
+          photo_url: clean.photo_url || existing.photo_url,
+          status: finalApproved ? 'approved' : top.status,
+          approved: finalApproved,
+          updatedAt: newerTimestamp || top.updatedAt
         };
       }
     };
@@ -97,9 +181,8 @@ export function readAllSavedSessions() {
     }
 
     // 2. Legacy per-madrasa profile lists & single sessions
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key) continue;
+    const allKeys = Object.keys(localStorage);
+    for (const key of allKeys) {
       if (key.startsWith('smart_room_sessions_')) {
         const madCode = key.replace('smart_room_sessions_', '').trim().toUpperCase();
         const val = localStorage.getItem(key);
@@ -189,7 +272,49 @@ export function upsertSavedSession(rawEntry, makeActive = true) {
 export function writeUnifiedSessions(list) {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(UNIFIED_SESSIONS_KEY, JSON.stringify(list));
+    const cleanList = Array.isArray(list) ? list : [];
+    localStorage.setItem(UNIFIED_SESSIONS_KEY, JSON.stringify(cleanList));
+
+    // Keep per-madrasa session lists & active session pointers synced with latest status/metadata
+    const madrasasMap = {};
+    cleanList.forEach(item => {
+      if (!item || item.role === 'superadmin') return;
+      const code = (item.madrasaCode || '').trim().toUpperCase();
+      if (!code || code === 'ALL') return;
+      if (!madrasasMap[code]) madrasasMap[code] = [];
+      madrasasMap[code].push(item);
+    });
+
+    const allKeys = Object.keys(localStorage);
+    for (const key of allKeys) {
+      if (key.startsWith('smart_room_sessions_')) {
+        const code = key.replace('smart_room_sessions_', '').trim().toUpperCase();
+        localStorage.setItem(key, JSON.stringify(madrasasMap[code] || []));
+      } else if (key.startsWith('smart_room_session_')) {
+        const code = key.replace('smart_room_session_', '').trim().toUpperCase();
+        const rawActive = localStorage.getItem(key);
+        if (rawActive) {
+          const parsed = JSON.parse(rawActive);
+          const match = (madrasasMap[code] || []).find(item => isSameProfile(item, { ...parsed, madrasaCode: code }));
+          if (match) {
+            localStorage.setItem(key, JSON.stringify(match));
+          } else {
+            localStorage.removeItem(key);
+          }
+        }
+      }
+    }
+
+    const rawUserSession = localStorage.getItem('smart_room_user_session');
+    if (rawUserSession) {
+      const parsed = JSON.parse(rawUserSession);
+      const match = cleanList.find(item => isSameProfile(item, parsed));
+      if (match) {
+        localStorage.setItem('smart_room_user_session', JSON.stringify(match));
+      } else {
+        localStorage.removeItem('smart_room_user_session');
+      }
+    }
   } catch (e) {
     console.error('Failed writing unified sessions:', e);
   }

@@ -6,7 +6,7 @@ import {
   CheckCircle2, AlertCircle, RefreshCw, Send, Shield, Smartphone, Globe, Sparkles, LogOut, Lock
 } from 'lucide-react';
 import { BrandIcon } from '../components/BrandLogo';
-import { upsertSavedSession } from '../utils/sessions';
+import { upsertSavedSession, isRecordApproved, isRecordRemoved } from '../utils/sessions';
 
 export default function SuperAdminPortal({ onNavigate, onLockSuperAdmin }) {
   const {
@@ -65,12 +65,12 @@ export default function SuperAdminPortal({ onNavigate, onLockSuperAdmin }) {
 
   // Network Students: strictly valid students belonging to registered madrasas, excluding removed
   const networkStudents = students.filter(s =>
-    s && registeredMadrasaCodes.has(s.madrasa_code) && s.status !== 'Removed'
+    s && registeredMadrasaCodes.has(s.madrasa_code) && !isRecordRemoved(s)
   ).length;
 
   // Network Teachers: strictly approved faculty belonging to registered madrasas, excluding removed
   const networkTeachers = teachers.filter(t =>
-    t && registeredMadrasaCodes.has(t.madrasa_code) && t.approvalStatus === 'Approved' && t.status !== 'Removed'
+    t && registeredMadrasaCodes.has(t.madrasa_code) && isRecordApproved(t)
   ).length;
 
   // Filter Madrasas
@@ -362,8 +362,8 @@ export default function SuperAdminPortal({ onNavigate, onLockSuperAdmin }) {
             {/* Madrasas Cards Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {filteredMadrasas.map((madrasa) => {
-                const madrasaStudents = students.filter(s => s.madrasa_code === madrasa.code && s.status !== 'Removed');
-                const madrasaTeachers = teachers.filter(t => t.madrasa_code === madrasa.code && t.approvalStatus === 'Approved' && t.status !== 'Removed');
+                const madrasaStudents = students.filter(s => s.madrasa_code === madrasa.code && !isRecordRemoved(s));
+                const madrasaTeachers = teachers.filter(t => t.madrasa_code === madrasa.code && isRecordApproved(t));
                 const isSuspended = madrasa.status === 'Suspended';
 
                 return (

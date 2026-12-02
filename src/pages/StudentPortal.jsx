@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import Avatar from '../components/Avatar';
-import { upsertSavedSession, clearActiveUserSession } from '../utils/sessions';
+import { upsertSavedSession, clearActiveUserSession, isRecordApproved, isRecordRemoved } from '../utils/sessions';
 import ImageCropperModal from '../components/ImageCropperModal';
 import MarkCardModal from '../components/MarkCardModal';
 import {
@@ -95,7 +95,7 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
           .filter(item => item && item.role === 'student')
           .map(item => item.recordId);
         const matched = students.filter(
-          s => siblingIds.includes(s.id) && s.status !== 'Removed' && s.approvalStatus === 'Approved'
+          s => siblingIds.includes(s.id) && !isRecordRemoved(s) && isRecordApproved(s)
         );
         setSavedSiblingStudents(matched);
       }
@@ -136,7 +136,9 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
         recordId: student.id,
         name: student.name,
         phone: student.phone,
-        photo_url: student.photo_url || null
+        photo_url: student.photo_url || null,
+        status: isRecordApproved(student) ? 'approved' : 'pending',
+        approved: isRecordApproved(student)
       }, false);
     }
     clearActiveUserSession(currMad);
@@ -151,8 +153,8 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
   const effectiveMadrasaCode = student?.madrasa_code || madrasaCode;
   const classmates = students.filter(s =>
     s.madrasa_code === effectiveMadrasaCode &&
-    s.status !== 'Removed' &&
-    s.approvalStatus === 'Approved' &&
+    !isRecordRemoved(s) &&
+    isRecordApproved(s) &&
     isSameClassAndDivision(s.class_name, s.division, student?.class_name, student?.division)
   );
 

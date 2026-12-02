@@ -1,7 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import { sortStudentsBoysFirst } from '../utils/sorting';
-import { upsertSavedSession, clearActiveUserSession } from '../utils/sessions';
+import {
+  upsertSavedSession,
+  clearActiveUserSession,
+  isRecordApproved,
+  isRecordPending,
+  isRecordRemoved
+} from '../utils/sessions';
 import Avatar from '../components/Avatar';
 import ImageCropperModal from '../components/ImageCropperModal';
 import MarkCardModal from '../components/MarkCardModal';
@@ -125,7 +131,9 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
         recordId: currentUsthad.id,
         name: currentUsthad.name,
         phone: currentUsthad.phone,
-        photo_url: currentUsthad.photo_url || null
+        photo_url: currentUsthad.photo_url || null,
+        status: isRecordApproved(currentUsthad) ? 'approved' : 'pending',
+        approved: isRecordApproved(currentUsthad)
       }, false);
     }
     clearActiveUserSession(currMad);
@@ -141,12 +149,12 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   // Filter students belonging to active class & division
   const classStudents = students.filter(s => {
     const matchMadrasa = s.madrasa_code === madrasaCode;
-    const notRemoved = s.status !== 'Removed';
+    const notRemoved = !isRecordRemoved(s);
     return matchMadrasa && notRemoved && isSameClassAndDivision(s.class_name, s.division, activeClass?.class_name, activeClass?.division);
   });
 
-  const pendingStudents = classStudents.filter(s => s.approvalStatus === 'Pending Usthad Approval');
-  const approvedStudents = classStudents.filter(s => s.approvalStatus === 'Approved');
+  const pendingStudents = classStudents.filter(isRecordPending);
+  const approvedStudents = classStudents.filter(isRecordApproved);
   const sortedStudents = sortStudentsBoysFirst(approvedStudents);
   const boyStudents = sortedStudents.filter(s => (s.gender || '').toLowerCase() === 'boy');
   const girlStudents = sortedStudents.filter(s => (s.gender || '').toLowerCase() === 'girl');

@@ -12,7 +12,13 @@ import {
   writeBatch
 } from '../lib/firebase';
 import { computeDailyIbadahMetrics } from '../utils/analytics';
-import { removeSavedSession, migrateLocalSessionMadrasaCode } from '../utils/sessions';
+import {
+  removeSavedSession,
+  migrateLocalSessionMadrasaCode,
+  isRecordApproved,
+  isRecordRejected,
+  isRecordRemoved
+} from '../utils/sessions';
 
 const DataContext = createContext(null);
 
@@ -72,14 +78,22 @@ export function DataProvider({ children }) {
           })
         );
 
-        // 2. Teachers - deduplicated & non-removed
+        // 2. Teachers - deduplicated, non-removed & normalized approval flags
         unsubs.push(
           onSnapshot(collection(db, 'teachers'), (snapshot) => {
             const docMap = new Map();
             snapshot.docs.forEach(docSnap => {
               const data = docSnap.data();
-              if (data && data.status !== 'Removed') {
-                docMap.set(docSnap.id, { id: docSnap.id, ...data });
+              if (data && !isRecordRemoved(data)) {
+                const approvedFlag = isRecordApproved(data);
+                const rejectedFlag = !approvedFlag && isRecordRejected(data);
+                docMap.set(docSnap.id, {
+                  id: docSnap.id,
+                  ...data,
+                  approved: approvedFlag ? true : (data.approved ?? false),
+                  isApproved: approvedFlag ? true : (data.isApproved ?? false),
+                  normalizedStatus: approvedFlag ? 'approved' : (rejectedFlag ? 'rejected' : 'pending')
+                });
               }
             });
             setTeachers(Array.from(docMap.values()));
@@ -90,14 +104,22 @@ export function DataProvider({ children }) {
           })
         );
 
-        // 3. Students - deduplicated & non-removed
+        // 3. Students - deduplicated, non-removed & normalized approval flags
         unsubs.push(
           onSnapshot(collection(db, 'students'), (snapshot) => {
             const docMap = new Map();
             snapshot.docs.forEach(docSnap => {
               const data = docSnap.data();
-              if (data && data.status !== 'Removed') {
-                docMap.set(docSnap.id, { id: docSnap.id, ...data });
+              if (data && !isRecordRemoved(data)) {
+                const approvedFlag = isRecordApproved(data);
+                const rejectedFlag = !approvedFlag && isRecordRejected(data);
+                docMap.set(docSnap.id, {
+                  id: docSnap.id,
+                  ...data,
+                  approved: approvedFlag ? true : (data.approved ?? false),
+                  isApproved: approvedFlag ? true : (data.isApproved ?? false),
+                  normalizedStatus: approvedFlag ? 'approved' : (rejectedFlag ? 'rejected' : 'pending')
+                });
               }
             });
             setStudents(Array.from(docMap.values()));
@@ -388,7 +410,9 @@ export function DataProvider({ children }) {
       const docRef = await addDoc(collection(db, 'teachers'), {
         ...data,
         approvalStatus: 'Pending',
-        status: 'Pending',
+        status: 'pending',
+        approved: false,
+        isApproved: false,
         created_at: new Date().toISOString()
       });
       showToast('Registration submitted! Sent to Sadar Usthad for approval.');
@@ -403,7 +427,9 @@ export function DataProvider({ children }) {
     try {
       await updateDoc(doc(db, 'teachers', teacherId), {
         approvalStatus: 'Approved',
-        status: 'Active',
+        status: 'approved',
+        approved: true,
+        isApproved: true,
         approved_at: new Date().toISOString()
       });
       showToast('Usthad registration approved and class assignments activated!');
@@ -418,7 +444,9 @@ export function DataProvider({ children }) {
     try {
       await updateDoc(doc(db, 'teachers', teacherId), {
         approvalStatus: 'Rejected',
-        status: 'Inactive'
+        status: 'Rejected',
+        approved: false,
+        isApproved: false
       });
       showToast('Usthad registration rejected.');
       return { success: true };
@@ -456,9 +484,9 @@ export function DataProvider({ children }) {
       const sDiv = (data.division || 'None').trim().toLowerCase();
 
       // Find matching Usthad for this Madrasa, Class, and Division
-      const assignedTeacher = teachers.find(t => 
+      const assignedTeacher = teachers.find(t =>
         t.madrasa_code === data.madrasa_code &&
-        (t.approvalStatus === 'Approved' || t.status === 'Active') &&
+        isRecordApproved(t) &&
         t.classes?.some(c => {
           const cNum = (c.class_name || '').replace(/^Class\s*/i, '').trim().toLowerCase();
           const matchClass = cNum === dataClassNum || (c.class_name || '').trim().toLowerCase() === (data.class_name || '').trim().toLowerCase();
@@ -474,7 +502,9 @@ export function DataProvider({ children }) {
         roll_number: Number(data.roll_number) || 1,
         usthad_id: assignedTeacher ? assignedTeacher.id : (data.usthad_id || null),
         approvalStatus: isAutoApprove ? 'Approved' : 'Pending Usthad Approval',
-        status: isAutoApprove ? 'Active' : 'Pending',
+        status: isAutoApprove ? 'approved' : 'pending',
+        approved: isAutoApprove,
+        isApproved: isAutoApprove,
         ...(isAutoApprove ? { approved_at: new Date().toISOString() } : {}),
         created_at: new Date().toISOString()
       };
@@ -492,7 +522,9 @@ export function DataProvider({ children }) {
     try {
       await updateDoc(doc(db, 'students', studentId), {
         approvalStatus: 'Approved',
-        status: 'Active',
+        status: 'approved',
+        approved: true,
+        isApproved: true,
         approved_at: new Date().toISOString()
       });
       showToast('Student approved and enrolled in class roster!');
@@ -507,7 +539,9 @@ export function DataProvider({ children }) {
     try {
       await updateDoc(doc(db, 'students', studentId), {
         approvalStatus: 'Rejected',
-        status: 'Inactive'
+        status: 'Rejected',
+        approved: false,
+        isApproved: false
       });
       showToast('Student enrollment request declined.');
       return { success: true };
