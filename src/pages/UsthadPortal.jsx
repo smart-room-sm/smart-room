@@ -103,10 +103,30 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     };
   }, [classDropdownOpen]);
 
-  // Main navigation sections
+  // Main navigation sections & Menu notification seen-state
   const [activeSection, setActiveSectionState] = useState('home'); // 'home' | 'roster' | 'attendance' | 'ibadah' | 'homework' | 'leaves' | 'diary' | 'exams' | 'ranking' | 'fees' | 'checkin'
   const [showMenuDrawer, setShowMenuDrawer] = useState(false);
   const [attProxyClassKey, setAttProxyClassKey] = useState(null); // null => own activeClass; string => substitute class key inside Attendance only
+  const [defaultRecentCutoff] = useState(() => new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+  const seenStorageKey = madrasaCode && teacherId
+    ? `smart_room_usthad_menu_seen_${(madrasaCode || '').trim().toUpperCase()}_${teacherId}`
+    : null;
+  const [seenState, setSeenState] = useState(() => {
+    if (!seenStorageKey) return { sections: {} };
+    try {
+      const raw = localStorage.getItem(seenStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return { sections: parsed.sections || {} };
+        }
+      }
+    } catch (e) {
+      console.error('Failed reading Usthad menu seen state:', e);
+    }
+    return { sections: {} };
+  });
+  const [locallyHandledStudentIds, setLocallyHandledStudentIds] = useState([]);
   const setActiveSection = (sectionId) => {
     setShowMenuDrawer(false);
     if (sectionId !== 'attendance' && attProxyClassKey !== null) {
@@ -774,6 +794,153 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     }
   };
 
+  // =====================================
+  // 10. REAL-TIME MENU & HOMEWORK BADGES
+  // =====================================
+  const getSectionSeenMeta = (secId) => {
+    const scopedKey = `${activeClassKey}::${secId}`;
+    return seenState.sections?.[scopedKey] || { seenAt: defaultRecentCutoff, tokens: {} };
+  };
+
+  const approvedStudentIdSet = new Set(approvedStudents.map(s => s.id));
+
+  // Track unseen additions/updates per section (excluding this Usthad's own direct actions)
+  const trackedUpdatesBySection = {
+    roster: sortedStudents
+      .filter(s => !locallyHandledStudentIds.includes(s.id) && s.added_by_role !== 'teacher')
+      .map(s => {
+        const ts = s.updated_at || s.created_at || '';
+        return { id: s.id, ts, token: `${s.updated_at || s.created_at || ''}` };
+      }),
+    fees: classFees
+      .map(fee => {
+        const latestExternalPayTs = Object.values(fee.payments || {}).reduce((max, p) => {
+          if (p?.updated_at && p?.marked_by !== (currentUsthad?.name || 'Usthad') && p.updated_at > max) {
+            return p.updated_at;
+          }
+          return max;
+        }, '');
+        const isSelfFeeOnly =
+          (fee.creator_id === teacherId || fee.created_by_role === 'teacher') &&
+          !latestExternalPayTs &&
+          !fee.updated_at;
+        if (isSelfFeeOnly) return null;
+        const ts = [fee.created_at || '', fee.updated_at || '', latestExternalPayTs].filter(Boolean).sort().pop() || '';
+        return {
+          id: fee.id,
+          ts,
+          token: `${fee.created_at || ''}|${fee.updated_at || ''}|${latestExternalPayTs}`
+        };
+      })
+      .filter(Boolean),
+    diary: classDiaryEntries
+      .filter(d => d.teacher_id !== teacherId)
+      .map(d => {
+        const ts = d.updated_at || d.created_at || '';
+        return { id: d.id, ts, token: `${ts}` };
+      }),
+    exams: exams
+      .filter(
+        ex =>
+          ex.madrasa_code === madrasaCode &&
+          isSameClassAndDivision(ex.class_name, ex.division || activeClass?.division, activeClass?.class_name, activeClass?.division) &&
+          ex.teacher_id !== teacherId
+      )
+      .map(ex => {
+        const ts = ex.updated_at || ex.created_at || '';
+        return { id: ex.id, ts, token: `${ts}|${ex.workflow_status || ''}|${ex.published}` };
+      }),
+    ranking: ibadahRecords
+      .filter(ib => ib.madrasa_code === madrasaCode && approvedStudentIdSet.has(ib.student_id))
+      .map(ib => {
+        const ts = ib.updated_at || ib.created_at || '';
+        return { id: ib.id, ts, token: `${ts}|${ib.score ?? ''}` };
+      }),
+    homework: classHomework.flatMap(hw =>
+      Object.entries(hw.submissions || {})
+        .filter(([stId, sub]) => approvedStudentIdSet.has(stId) && sub?.submitted_by === 'Parent/Student')
+        .map(([stId, sub]) => {
+          const ts = sub.updated_at || hw.created_at || '';
+          return { id: `${hw.id}__${stId}`, ts, token: `${sub.status || ''}|${sub.updated_at || ''}` };
+        })
+    )
+  };
+
+  const countUnseenForSection = (secId) => {
+    const meta = getSectionSeenMeta(secId);
+    const items = trackedUpdatesBySection[secId] || [];
+    const cutoff = meta.seenAt || defaultRecentCutoff;
+    const tokens = meta.tokens || {};
+    return items.filter(item => item.ts && item.ts > cutoff && tokens[item.id] !== item.token).length;
+  };
+
+  const unseenRosterUpdatesCount = countUnseenForSection('roster');
+  const rosterBadgeCount = pendingStudents.length + unseenRosterUpdatesCount;
+  const unseenFeesCount = countUnseenForSection('fees');
+  const unseenDiaryCount = countUnseenForSection('diary');
+  const unseenExamsCount = countUnseenForSection('exams');
+  const unseenRankingCount = countUnseenForSection('ranking');
+  const unseenHomeworkCount = countUnseenForSection('homework');
+
+  const activeUnseenSnapshotRef = useRef(null);
+  activeUnseenSnapshotRef.current = {
+    trackedUpdatesBySection,
+    seenState,
+    defaultRecentCutoff,
+    seenStorageKey
+  };
+
+  // Auto-mark a section's updates as seen whenever that section is active and has unseen items
+  useEffect(() => {
+    const trackable = ['roster', 'fees', 'diary', 'exams', 'ranking', 'homework'];
+    if (!trackable.includes(activeSection)) return;
+    const snap = activeUnseenSnapshotRef.current;
+    const items = snap?.trackedUpdatesBySection?.[activeSection] || [];
+    if (items.length === 0) return;
+
+    const scopedKey = `${activeClassKey}::${activeSection}`;
+    const currentMeta = snap.seenState?.sections?.[scopedKey] || { seenAt: snap.defaultRecentCutoff, tokens: {} };
+    const cutoff = currentMeta.seenAt || snap.defaultRecentCutoff;
+    const existingTokens = currentMeta.tokens || {};
+    const hasUnseen = items.some(item => item.ts && item.ts > cutoff && existingTokens[item.id] !== item.token);
+    if (!hasUnseen) return;
+
+    const nextTokens = { ...existingTokens };
+    let maxTs = new Date().toISOString();
+    items.forEach(item => {
+      nextTokens[item.id] = item.token;
+      if (item.ts && item.ts > maxTs) {
+        maxTs = item.ts;
+      }
+    });
+
+    setSeenState(prev => {
+      const next = {
+        sections: {
+          ...(prev.sections || {}),
+          [scopedKey]: { seenAt: maxTs, tokens: nextTokens }
+        }
+      };
+      if (snap.seenStorageKey) {
+        try {
+          localStorage.setItem(snap.seenStorageKey, JSON.stringify(next));
+        } catch (e) {
+          console.error('Failed persisting Usthad menu seen state:', e);
+        }
+      }
+      return next;
+    });
+  }, [
+    activeSection,
+    activeClassKey,
+    unseenRosterUpdatesCount,
+    unseenFeesCount,
+    unseenDiaryCount,
+    unseenExamsCount,
+    unseenRankingCount,
+    unseenHomeworkCount
+  ]);
+
   if (!currentUsthad) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
@@ -792,22 +959,77 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     );
   }
 
-  const primaryNavItems = [
-    { id: 'home', label: 'Home', icon: Home },
-    { id: 'roster', label: 'Roster', icon: Users },
-    { id: 'attendance', label: 'Attendance', icon: CheckCircle2 },
-    { id: 'ibadah', label: 'Ibadah', icon: Award },
-    { id: 'menu', label: 'Menu', icon: Menu, badge: pendingLeavesCount }
+  const menuSectionItems = [
+    {
+      id: 'roster',
+      label: 'Roster',
+      sub:
+        pendingStudents.length > 0
+          ? `${pendingStudents.length} pending • ${sortedStudents.length} enrolled`
+          : unseenRosterUpdatesCount > 0
+            ? `${unseenRosterUpdatesCount} new student update${unseenRosterUpdatesCount > 1 ? 's' : ''}`
+            : `${sortedStudents.length} class students`,
+      icon: Users,
+      badge: rosterBadgeCount
+    },
+    {
+      id: 'leaves',
+      label: 'Leaves',
+      sub: `${pendingLeavesCount} pending requests`,
+      icon: Calendar,
+      badge: pendingLeavesCount
+    },
+    {
+      id: 'fees',
+      label: 'Fees',
+      sub:
+        unseenFeesCount > 0
+          ? `${unseenFeesCount} new/updated fee${unseenFeesCount > 1 ? 's' : ''}`
+          : `${classFeeRate}% class collected`,
+      icon: DollarSign,
+      badge: unseenFeesCount
+    },
+    {
+      id: 'diary',
+      label: 'Diary',
+      sub: unseenDiaryCount > 0 ? `${unseenDiaryCount} new update${unseenDiaryCount > 1 ? 's' : ''}` : 'Class & student notes',
+      icon: FileText,
+      badge: unseenDiaryCount
+    },
+    {
+      id: 'exams',
+      label: 'Exams',
+      sub: unseenExamsCount > 0 ? `${unseenExamsCount} new assessment${unseenExamsCount > 1 ? 's' : ''}` : 'Tests, marks & cards',
+      icon: Sparkles,
+      badge: unseenExamsCount
+    },
+    {
+      id: 'ranking',
+      label: 'Ranking',
+      sub:
+        unseenRankingCount > 0
+          ? `${unseenRankingCount} student update${unseenRankingCount > 1 ? 's' : ''}`
+          : 'Overall & Ibadah ranks',
+      icon: Trophy,
+      badge: unseenRankingCount
+    },
+    {
+      id: 'checkin',
+      label: 'Check-In',
+      sub: isCheckedInNow ? 'Checked In now' : 'Check-in sessions log',
+      icon: Clock,
+      badge: 0
+    }
   ];
 
-  const menuSectionItems = [
-    { id: 'homework', label: 'Homework', sub: 'Assign & evaluate tasks', icon: BookOpen },
-    { id: 'leaves', label: 'Leaves', sub: `${pendingLeavesCount} pending requests`, icon: Calendar, badge: pendingLeavesCount },
-    { id: 'diary', label: 'Diary', sub: 'Class & student notes', icon: FileText },
-    { id: 'exams', label: 'Exams', sub: 'Tests, marks & cards', icon: Sparkles },
-    { id: 'ranking', label: 'Ranking', sub: 'Overall & Ibadah ranks', icon: Trophy },
-    { id: 'fees', label: 'Fees', sub: `${classFeeRate}% class collected`, icon: DollarSign },
-    { id: 'checkin', label: 'Check-In', sub: isCheckedInNow ? 'Checked In now' : 'Check-in sessions log', icon: Clock }
+  const menuBadgeCount = menuSectionItems.reduce((sum, item) => sum + (item.badge || 0), 0);
+
+  const primaryNavItems = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'homework', label: 'Homework', icon: BookOpen, badge: unseenHomeworkCount },
+    { id: 'attendance', label: 'Attendance', icon: CheckCircle2 },
+    { id: 'ibadah', label: 'Ibadah', icon: Award },
+    { id: 'menu', label: 'Menu', icon: Menu, badge: menuBadgeCount }
   ];
 
   const secondarySectionIds = new Set(menuSectionItems.map(item => item.id));
@@ -985,7 +1207,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                           active ? 'bg-[#071326] text-white' : 'bg-amber-400 text-slate-900'
                         }`}
                       >
-                        {item.badge}
+                        {item.badge > 99 ? '99+' : item.badge}
                       </span>
                     )}
                   </button>
@@ -1036,7 +1258,10 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                     <button
                       onClick={async () => {
                         const res = await approveStudent(st.id);
-                        if (res.success) confetti({ particleCount: 45, spread: 50 });
+                        if (res.success) {
+                          setLocallyHandledStudentIds(prev => (prev.includes(st.id) ? prev : [...prev, st.id]));
+                          confetti({ particleCount: 45, spread: 50 });
+                        }
                       }}
                       className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm cursor-pointer"
                     >
@@ -2608,8 +2833,19 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                   <Menu className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-black text-slate-900 text-sm sm:text-base">Usthad Menu</h3>
-                  <p className="text-[11px] text-slate-500">Academic modules, profile & account options</p>
+                  <h3 className="font-black text-slate-900 text-sm sm:text-base flex items-center gap-2">
+                    <span>Usthad Menu</span>
+                    {menuBadgeCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-black">
+                        {menuBadgeCount > 99 ? '99+' : menuBadgeCount} update{menuBadgeCount > 1 ? 's' : ''}
+                      </span>
+                    )}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {menuBadgeCount > 0
+                      ? 'Items with pending requests or new class updates are highlighted below'
+                      : 'Academic modules, profile & account options'}
+                  </p>
                 </div>
               </div>
               <button
@@ -2657,8 +2893,8 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                             <div className="font-extrabold text-slate-900 text-xs sm:text-sm flex items-center gap-1.5">
                               <span>{item.label}</span>
                               {item.badge > 0 && (
-                                <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9px] font-black">
-                                  {item.badge}
+                                <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black leading-none shrink-0">
+                                  {item.badge > 99 ? '99+' : item.badge}
                                 </span>
                               )}
                             </div>
@@ -2769,7 +3005,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                   <Icon className="w-5 h-5 shrink-0" />
                   {item.badge > 0 && (
                     <span className="absolute -top-1 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[9px] font-black flex items-center justify-center leading-none">
-                      {item.badge}
+                      {item.badge > 99 ? '99+' : item.badge}
                     </span>
                   )}
                 </div>
