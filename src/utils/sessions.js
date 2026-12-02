@@ -260,3 +260,90 @@ export function clearActiveUserSession(madrasaCode) {
     console.error('Failed clearing active session:', e);
   }
 }
+
+/**
+ * Migrate any saved device sessions / admin auth / PWA context when Main Admin changes a Madrasa Code.
+ */
+export function migrateLocalSessionMadrasaCode(oldCodeRaw, newCodeRaw, madrasaName) {
+  if (typeof window === 'undefined') return;
+  const oldCode = (oldCodeRaw || '').trim().toUpperCase();
+  const newCode = (newCodeRaw || '').trim().toUpperCase();
+  if (!oldCode || !newCode || oldCode === newCode) return;
+
+  try {
+    // 1. Unified sessions
+    const unified = readAllSavedSessions();
+    const updatedUnified = unified.map(item => {
+      if ((item.madrasaCode || '').trim().toUpperCase() === oldCode) {
+        return {
+          ...item,
+          madrasaCode: newCode,
+          madrasaName: madrasaName || item.madrasaName,
+          recordId: item.role === 'sadar' ? newCode : item.recordId,
+          updatedAt: new Date().toISOString()
+        };
+      }
+      return item;
+    });
+    localStorage.setItem(UNIFIED_SESSIONS_KEY, JSON.stringify(updatedUnified));
+
+    // 2. Per-madrasa sessions list
+    const oldListRaw = localStorage.getItem(`smart_room_sessions_${oldCode}`);
+    if (oldListRaw) {
+      const oldList = JSON.parse(oldListRaw);
+      if (Array.isArray(oldList)) {
+        const migrated = oldList.map(item => ({
+          ...item,
+          madrasaCode: newCode,
+          madrasaName: madrasaName || item.madrasaName,
+          recordId: item.role === 'sadar' ? newCode : item.recordId
+        }));
+        localStorage.setItem(`smart_room_sessions_${newCode}`, JSON.stringify(migrated));
+      }
+      localStorage.removeItem(`smart_room_sessions_${oldCode}`);
+    }
+
+    // 3. Single active per-madrasa session & smart_room_user_session
+    const oldActiveRaw = localStorage.getItem(`smart_room_session_${oldCode}`);
+    if (oldActiveRaw) {
+      const activeObj = JSON.parse(oldActiveRaw);
+      localStorage.setItem(`smart_room_session_${newCode}`, JSON.stringify({ ...activeObj, madrasaCode: newCode }));
+      localStorage.removeItem(`smart_room_session_${oldCode}`);
+    }
+
+    const userSessRaw = localStorage.getItem('smart_room_user_session');
+    if (userSessRaw) {
+      const userSess = JSON.parse(userSessRaw);
+      if ((userSess.madrasaCode || '').trim().toUpperCase() === oldCode) {
+        localStorage.setItem('smart_room_user_session', JSON.stringify({ ...userSess, madrasaCode: newCode }));
+      }
+    }
+
+    // 4. Sadar admin persisted auth keys
+    const adminsRaw = localStorage.getItem(LEGACY_ADMINS_KEY);
+    if (adminsRaw) {
+      const adminsObj = JSON.parse(adminsRaw);
+      if (adminsObj && (adminsObj[oldCode] || adminsObj[oldCodeRaw])) {
+        delete adminsObj[oldCode];
+        delete adminsObj[oldCodeRaw];
+        adminsObj[newCode] = true;
+        localStorage.setItem(LEGACY_ADMINS_KEY, JSON.stringify(adminsObj));
+      }
+    }
+
+    // 5. PWA launch context
+    const pwaRaw = localStorage.getItem('smart_room_pwa_context');
+    if (pwaRaw) {
+      const pwa = JSON.parse(pwaRaw);
+      if ((pwa.madrasa || '').trim().toUpperCase() === oldCode) {
+        pwa.madrasa = newCode;
+        if (pwa.url) {
+          pwa.url = pwa.url.replace(`madrasa=${oldCode}`, `madrasa=${newCode}`).replace(`madrasa=${oldCodeRaw}`, `madrasa=${newCode}`);
+        }
+        localStorage.setItem('smart_room_pwa_context', JSON.stringify(pwa));
+      }
+    }
+  } catch (e) {
+    console.error('Failed migrating local session madrasa code:', e);
+  }
+}

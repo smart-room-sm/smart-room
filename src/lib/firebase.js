@@ -12,6 +12,7 @@ import {
   where,
   getDocs,
   orderBy,
+  writeBatch,
   serverTimestamp
 } from 'firebase/firestore';
 
@@ -41,6 +42,7 @@ export {
   where,
   getDocs,
   orderBy,
+  writeBatch,
   serverTimestamp
 };
 

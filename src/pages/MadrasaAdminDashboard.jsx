@@ -4,6 +4,7 @@ import { sortStudentsBoysFirst } from '../utils/sorting';
 import { upsertSavedSession, clearActiveUserSession } from '../utils/sessions';
 import Avatar from '../components/Avatar';
 import ImageCropperModal from '../components/ImageCropperModal';
+import ConfirmRemoveModal from '../components/ConfirmRemoveModal';
 import { AdminCheckInView, AdminAttendanceView } from '../components/admin/AdminCheckInAndAttendanceViews';
 import {
   AdminExamsView,
@@ -39,6 +40,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
     updateTeacherPhoto,
     approveStudent,
     rejectStudent,
+    removeStudent,
     registerStudent,
     createFee,
     updateFeePayment,
@@ -57,6 +59,8 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
   // Bottom 5: 'home', 'approvals', 'teachers', 'students', 'fees'
   // Home 7 modules: 'attendance', 'checkin', 'exams', 'notifications', 'reports', 'settings', 'ibadah'
   const [activeModule, setActiveModule] = useState('home');
+  const [confirmRemoveTarget, setConfirmRemoveTarget] = useState(null); // { type: 'teacher'|'student', record }
+  const [removingTarget, setRemovingTarget] = useState(false);
 
   // Dedicated class/division window selection for Students view (null = show assigned class grid)
   const [selectedClassKey, setSelectedClassKey] = useState(null);
@@ -1085,13 +1089,10 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                         </button>
 
                         <button
-                          onClick={() => {
-                            if (window.confirm(`Are you sure you want to remove Usthad ${teacher.name} from this Madrasa? This will delete their faculty record.`)) {
-                              removeTeacher(teacher.id, teacher.name);
-                            }
-                          }}
+                          type="button"
+                          onClick={() => setConfirmRemoveTarget({ type: 'teacher', record: teacher })}
                           title="Remove Usthad"
-                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition border border-red-200"
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition border border-red-200 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>Remove</span>
@@ -1302,16 +1303,27 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
                                   {assignedUsthad?.name || selectedClassItem.usthads.join(', ')}
                                 </td>
                                 <td className="py-3 px-3 text-right">
-                                  <button
-                                    onClick={() => onNavigate({
-                                      view: 'student',
-                                      madrasaCode: madrasa.code,
-                                      studentId: st.id
-                                    })}
-                                    className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-emerald-900 font-bold text-xs transition cursor-pointer"
-                                  >
-                                    Open Portal
-                                  </button>
+                                  <div className="inline-flex items-center justify-end gap-1.5">
+                                    <button
+                                      onClick={() => onNavigate({
+                                        view: 'student',
+                                        madrasaCode: madrasa.code,
+                                        studentId: st.id
+                                      })}
+                                      className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-emerald-900 font-bold text-xs transition cursor-pointer"
+                                    >
+                                      Open Portal
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmRemoveTarget({ type: 'student', record: st })}
+                                      title="Remove Student"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-xs transition cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      <span>Remove</span>
+                                    </button>
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -2117,6 +2129,31 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
           </div>
         </div>
       )}
+
+      {/* Confirmation Guard Modal before removing Usthad or Student */}
+      <ConfirmRemoveModal
+        isOpen={!!confirmRemoveTarget}
+        title={confirmRemoveTarget?.type === 'teacher' ? 'Remove Usthad' : 'Remove Student'}
+        message={
+          confirmRemoveTarget?.type === 'teacher'
+            ? `Remove Usthad ${confirmRemoveTarget?.record?.name || ''} from this madrasa? This action cannot be undone.`
+            : `Remove ${confirmRemoveTarget?.record?.name || 'this student'} from this class/madrasa? This action cannot be undone.`
+        }
+        confirmLabel="Confirm Remove"
+        loading={removingTarget}
+        onCancel={() => setConfirmRemoveTarget(null)}
+        onConfirm={async () => {
+          if (!confirmRemoveTarget?.record) return;
+          setRemovingTarget(true);
+          if (confirmRemoveTarget.type === 'teacher') {
+            await removeTeacher(confirmRemoveTarget.record.id, confirmRemoveTarget.record.name);
+          } else {
+            await removeStudent(confirmRemoveTarget.record.id, confirmRemoveTarget.record.name);
+          }
+          setRemovingTarget(false);
+          setConfirmRemoveTarget(null);
+        }}
+      />
 
       {/* ========================================================================= */}
       {/* FEE CREATION MODAL */}

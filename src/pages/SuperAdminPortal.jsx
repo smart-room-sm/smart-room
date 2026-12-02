@@ -16,6 +16,7 @@ export default function SuperAdminPortal({ onNavigate, onLockSuperAdmin }) {
     announcements,
     addMadrasa,
     updateMadrasa,
+    updateMadrasaCode,
     deleteMadrasa,
     showToast
   } = useData();
@@ -30,7 +31,10 @@ export default function SuperAdminPortal({ onNavigate, onLockSuperAdmin }) {
   const [showOnboardModal, setShowOnboardModal] = useState(false);
   const [showCredentialsModal, setShowCredentialsModal] = useState(null);
   const [showRenewModal, setShowRenewModal] = useState(null);
-  const [editingMadrasa, setEditingMadrasa] = useState(null);
+  const [editingCodeMadrasa, setEditingCodeMadrasa] = useState(null);
+  const [newCodeInput, setNewCodeInput] = useState('');
+  const [codeError, setCodeError] = useState('');
+  const [updatingCode, setUpdatingCode] = useState(false);
 
   // New Madrasa Form State
   const initialFormState = {
@@ -373,10 +377,23 @@ export default function SuperAdminPortal({ onNavigate, onLockSuperAdmin }) {
                     <div className="p-5 pb-4">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 text-[#064E3B] font-mono text-xs font-bold border border-emerald-200">
                               {madrasa.code}
                             </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingCodeMadrasa(madrasa);
+                                setNewCodeInput(madrasa.code || '');
+                                setCodeError('');
+                              }}
+                              title="Edit Madrasa Code (Cascades to all records)"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-[#064E3B] border border-slate-200 hover:border-emerald-300 text-[10.5px] font-bold transition cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>Edit Code</span>
+                            </button>
                             <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                               isSuspended ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-800'
                             }`}>
@@ -968,6 +985,122 @@ export default function SuperAdminPortal({ onNavigate, onLockSuperAdmin }) {
                   className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold"
                 >
                   Confirm Renewal
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4: Edit Madrasa Code (Atomic Cascade Migration) */}
+      {editingCodeMadrasa && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-emerald-200">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-emerald-100 text-[#064E3B]">
+                  <Edit3 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-slate-900 text-base">Edit Madrasa Code</h3>
+                  <p className="text-[11px] text-slate-500">{editingCodeMadrasa.name}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={updatingCode}
+                onClick={() => setEditingCodeMadrasa(null)}
+                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setCodeError('');
+                const normalizedNew = newCodeInput.trim().toUpperCase().replace(/\s+/g, '');
+                const currentCode = (editingCodeMadrasa.code || '').trim().toUpperCase();
+
+                if (!normalizedNew || normalizedNew.length < 2) {
+                  setCodeError('Madrasa Code must be at least 2 characters.');
+                  return;
+                }
+                if (/[/\\?#]/.test(normalizedNew)) {
+                  setCodeError('Madrasa Code cannot contain /, \\, ?, or #.');
+                  return;
+                }
+                if (normalizedNew === currentCode) {
+                  setCodeError('Enter a different code from the current Madrasa Code.');
+                  return;
+                }
+                const duplicate = madrasas.find(
+                  m => m.id !== editingCodeMadrasa.id &&
+                       ((m.code || '').trim().toUpperCase() === normalizedNew || (m.id || '').trim().toUpperCase() === normalizedNew)
+                );
+                if (duplicate) {
+                  setCodeError(`Code "${normalizedNew}" is already used by ${duplicate.name}.`);
+                  return;
+                }
+
+                setUpdatingCode(true);
+                const res = await updateMadrasaCode(editingCodeMadrasa, normalizedNew);
+                setUpdatingCode(false);
+                if (res.success) {
+                  setEditingCodeMadrasa(null);
+                } else if (res.error) {
+                  setCodeError(res.error);
+                }
+              }}
+              className="mt-4 space-y-4 text-xs"
+            >
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                <span className="font-semibold text-slate-500">Current Code:</span>
+                <span className="font-mono font-black text-slate-900 text-sm">{editingCodeMadrasa.code}</span>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">New Madrasa Code *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. SKJM5001"
+                  value={newCodeInput}
+                  onChange={(e) => {
+                    setNewCodeInput(e.target.value.toUpperCase());
+                    setCodeError('');
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono font-black text-sm uppercase text-[#064E3B] focus:ring-2 focus:ring-[#10B981] outline-none"
+                />
+              </div>
+
+              {codeError && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 font-semibold flex items-center gap-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
+                  <span>{codeError}</span>
+                </div>
+              )}
+
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] leading-relaxed">
+                <strong>Automatic Cascade Update:</strong> Saving will atomically migrate Usthads, Students, Attendance, Ibadah logs, Homework, Fees, Exams, Leave Requests, Notices, Diary entries, Check-Ins, and all portal/share links to the new code.
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={updatingCode}
+                  onClick={() => setEditingCodeMadrasa(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={updatingCode}
+                  className="px-5 py-2 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold shadow-sm cursor-pointer disabled:opacity-60"
+                >
+                  {updatingCode ? 'Updating Records...' : 'Save & Update Code'}
                 </button>
               </div>
             </form>

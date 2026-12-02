@@ -6,6 +6,7 @@ import Avatar from '../components/Avatar';
 import ImageCropperModal from '../components/ImageCropperModal';
 import MarkCardModal from '../components/MarkCardModal';
 import RankPosterModal from '../components/RankPosterModal';
+import ConfirmRemoveModal from '../components/ConfirmRemoveModal';
 import {
   PRAYER_KEYS,
   PRAYER_LABELS,
@@ -96,6 +97,8 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
 
   // Main navigation sections
   const [activeSection, setActiveSection] = useState('home'); // 'home' | 'roster' | 'attendance' | 'ibadah' | 'homework' | 'leaves' | 'diary' | 'exams' | 'ranking' | 'fees' | 'checkin'
+  const [confirmRemoveStudent, setConfirmRemoveStudent] = useState(null);
+  const [removingStudent, setRemovingStudent] = useState(false);
 
   // Photo Cropper
   const photoInputRef = useRef(null);
@@ -1110,15 +1113,13 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                             <ChevronRight className="w-4 h-4" />
                           </button>
                           <button
-                            onClick={() => {
-                              if (window.confirm(`Remove student ${st.name} (Roll #${st.roll_number}) from ${activeClass.class_name}?`)) {
-                                removeStudent(st.id, st.name);
-                              }
-                            }}
-                            className="p-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 cursor-pointer"
+                            type="button"
+                            onClick={() => setConfirmRemoveStudent(st)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-bold transition cursor-pointer"
                             title="Remove Student"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remove</span>
                           </button>
                         </div>
                       </div>
@@ -2402,6 +2403,23 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
             ? `Att: ${e.attendancePct}% • HW: ${e.homeworkPct}% • Exam: ${e.examPct}%`
             : `Prayers: ${e.prayersCount} • Quran: ${e.quranPages}p • Streak: ${e.streak}d`
         }))}
+      />
+
+      {/* Confirmation Guard Modal for Student Removal */}
+      <ConfirmRemoveModal
+        isOpen={!!confirmRemoveStudent}
+        title="Remove Student"
+        message={`Remove ${confirmRemoveStudent?.name || 'this student'} from this class/madrasa? This action cannot be undone.`}
+        confirmLabel="Confirm Remove"
+        loading={removingStudent}
+        onCancel={() => setConfirmRemoveStudent(null)}
+        onConfirm={async () => {
+          if (!confirmRemoveStudent) return;
+          setRemovingStudent(true);
+          await removeStudent(confirmRemoveStudent.id, confirmRemoveStudent.name);
+          setRemovingStudent(false);
+          setConfirmRemoveStudent(null);
+        }}
       />
 
       {/* Mobile Fixed Bottom Navigation Bar */}

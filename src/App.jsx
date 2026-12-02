@@ -267,11 +267,33 @@ function AppContent() {
   let activeStudent = null;
 
   if (routeState.madrasa) {
-    activeMadrasa = madrasas.find(m => (m.code || '').toUpperCase() === routeState.madrasa.toUpperCase()) || {
+    const reqMadUpper = routeState.madrasa.toUpperCase();
+    const matchedMad =
+      madrasas.find(m => (m.code || '').toUpperCase() === reqMadUpper) ||
+      madrasas.find(m => (m.previous_code || '').toUpperCase() === reqMadUpper);
+    activeMadrasa = matchedMad || {
       code: routeState.madrasa,
       name: `Madrasa (${routeState.madrasa})`
     };
   }
+
+  // Keep browser URL synced if activeMadrasa code was renamed by Main Admin
+  useEffect(() => {
+    if (
+      routeState.madrasa &&
+      activeMadrasa?.code &&
+      activeMadrasa.code.toUpperCase() !== routeState.madrasa.toUpperCase()
+    ) {
+      const updatedRoute = { ...routeState, madrasa: activeMadrasa.code };
+      const updatedUrl = buildRouteUrl(updatedRoute);
+      try {
+        window.history.replaceState({}, '', updatedUrl);
+      } catch (e) {
+        console.error(e);
+      }
+      setRouteState(updatedRoute);
+    }
+  }, [routeState.madrasa, activeMadrasa?.code]);
 
   if (routeState.teacher) {
     currentRole = 'teacher';

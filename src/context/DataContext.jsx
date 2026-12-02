@@ -8,9 +8,11 @@ import {
   updateDoc,
   deleteDoc,
   onSnapshot,
-  getDocs
+  getDocs,
+  writeBatch
 } from '../lib/firebase';
 import { computeDailyIbadahMetrics } from '../utils/analytics';
+import { removeSavedSession, migrateLocalSessionMadrasaCode } from '../utils/sessions';
 
 const DataContext = createContext(null);
 
@@ -231,6 +233,122 @@ export function DataProvider({ children }) {
     }
   };
 
+  /**
+   * Atomically rename a Madrasa Code and cascade-update all 11 related Firestore collections.
+   */
+  const updateMadrasaCode = async (madrasaObj, rawNewCode) => {
+    try {
+      const oldCode = (madrasaObj?.code || '').trim().toUpperCase();
+      const oldId = madrasaObj?.id || oldCode;
+      const newCode = (rawNewCode || '').trim().toUpperCase().replace(/\s+/g, '');
+
+      if (!newCode || newCode.length < 2) {
+        showToast('Madrasa Code must be at least 2 characters.', 'error');
+        return { success: false, error: 'Code too short' };
+      }
+      if (/[/\\?#]/.test(newCode)) {
+        showToast('Madrasa Code cannot contain /, \\, ?, or # characters.', 'error');
+        return { success: false, error: 'Invalid characters' };
+      }
+      if (newCode === oldCode) {
+        showToast('New Madrasa Code is the same as the current code.', 'error');
+        return { success: false, error: 'Unchanged code' };
+      }
+
+      const duplicate = madrasas.find(
+        m => m.id !== oldId &&
+             ((m.code || '').trim().toUpperCase() === newCode || (m.id || '').trim().toUpperCase() === newCode)
+      );
+      if (duplicate) {
+        showToast(`Madrasa Code "${newCode}" is already used by ${duplicate.name || 'another madrasa'}.`, 'error');
+        return { success: false, error: 'Duplicate code' };
+      }
+
+      // Queue all batch operations and commit in chunks of 450 (Firestore batch limit is 500)
+      const ops = [];
+      const { id: _discardId, ...rawMadrasaFields } = madrasaObj || {};
+      const nextMadrasaPayload = {
+        ...rawMadrasaFields,
+        code: newCode,
+        previous_code: oldCode,
+        updated_at: new Date().toISOString()
+      };
+
+      if (oldId !== newCode) {
+        ops.push((batch) => {
+          batch.set(doc(db, 'madrasas', newCode), nextMadrasaPayload);
+          batch.delete(doc(db, 'madrasas', oldId));
+        });
+      } else {
+        ops.push((batch) => {
+          batch.update(doc(db, 'madrasas', oldId), nextMadrasaPayload);
+        });
+      }
+
+      const cascadeCollections = [
+        'teachers',
+        'students',
+        'attendance',
+        'ibadah_records',
+        'homework',
+        'leave_requests',
+        'announcements',
+        'fees',
+        'teacher_checkins',
+        'diary_entries',
+        'exams'
+      ];
+
+      let cascadedCount = 0;
+      for (const colName of cascadeCollections) {
+        const snap = await getDocs(collection(db, colName));
+        for (const docSnap of snap.docs) {
+          const data = docSnap.data();
+          if (!data) continue;
+          const docCode = (data.madrasa_code || '').trim().toUpperCase();
+          const docCodeAlt = (data.madrasaCode || '').trim().toUpperCase();
+          const matches =
+            docCode === oldCode ||
+            docCode === oldId.toUpperCase() ||
+            docCodeAlt === oldCode ||
+            data.madrasaId === oldId;
+
+          if (matches) {
+            cascadedCount++;
+            const patch = {
+              madrasa_code: newCode,
+              updated_at: new Date().toISOString()
+            };
+            if ('madrasaCode' in data) patch.madrasaCode = newCode;
+            if ('madrasaId' in data) patch.madrasaId = newCode;
+            if (colName === 'fees' && (data.creator_id === oldCode || data.creator_id === oldId)) {
+              patch.creator_id = newCode;
+            }
+            ops.push((batch) => {
+              batch.update(doc(db, colName, docSnap.id), patch);
+            });
+          }
+        }
+      }
+
+      const CHUNK_SIZE = 440;
+      for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+        const batch = writeBatch(db);
+        const slice = ops.slice(i, i + CHUNK_SIZE);
+        slice.forEach(applyOp => applyOp(batch));
+        await batch.commit();
+      }
+
+      migrateLocalSessionMadrasaCode(oldCode, newCode, madrasaObj?.name);
+      showToast(`Madrasa Code updated ${oldCode} → ${newCode} across ${cascadedCount} related record(s)!`);
+      return { success: true, newCode, cascadedCount };
+    } catch (err) {
+      console.error('Cascade code update failed:', err);
+      showToast(`Failed to update Madrasa Code: ${err.message}`, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
   const deleteMadrasa = async (id) => {
     try {
       const targetMadrasa = madrasas.find(m => m.id === id || m.code === id);
@@ -312,7 +430,17 @@ export function DataProvider({ children }) {
 
   const removeTeacher = async (teacherId, teacherName) => {
     try {
+      const target = teachers.find(t => t.id === teacherId);
       await deleteDoc(doc(db, 'teachers', teacherId));
+      if (target) {
+        removeSavedSession({
+          role: 'usthad',
+          madrasaCode: target.madrasa_code,
+          recordId: teacherId,
+          name: target.name || teacherName,
+          phone: target.phone
+        });
+      }
       showToast(`Usthad ${teacherName || ''} removed from Madrasa.`);
       return { success: true };
     } catch (err) {
@@ -391,7 +519,17 @@ export function DataProvider({ children }) {
 
   const removeStudent = async (studentId, studentName) => {
     try {
+      const target = students.find(s => s.id === studentId);
       await deleteDoc(doc(db, 'students', studentId));
+      if (target) {
+        removeSavedSession({
+          role: 'student',
+          madrasaCode: target.madrasa_code,
+          recordId: studentId,
+          name: target.name || studentName,
+          phone: target.phone
+        });
+      }
       showToast(`Student ${studentName || ''} removed from class.`);
       return { success: true };
     } catch (err) {
@@ -819,6 +957,7 @@ export function DataProvider({ children }) {
         // Actions
         addMadrasa,
         updateMadrasa,
+        updateMadrasaCode,
         deleteMadrasa,
         registerUsthad,
         approveUsthad,
