@@ -575,7 +575,7 @@ export function DataProvider({ children }) {
   // 4. Attendance
   const markAttendance = async (records) => {
     try {
-      // records is array of { student_id, madrasa_code, class_name, division, date, status, is_late, arrival_time, note }
+      // records is array of { student_id, madrasa_code, class_name, division, date, status, is_late, arrival_time, note, markedByUsthadId, markedByUsthadName, isSubstitute }
       for (const rec of records) {
         const existingMatches = attendance.filter(a =>
           a.student_id === rec.student_id &&
@@ -587,6 +587,9 @@ export function DataProvider({ children }) {
           is_late: !!rec.is_late || rec.status === 'Late',
           arrival_time: rec.arrival_time || '',
           note: rec.note || '',
+          markedByUsthadId: rec.markedByUsthadId || null,
+          markedByUsthadName: rec.markedByUsthadName || null,
+          isSubstitute: !!rec.isSubstitute,
           updated_at: new Date().toISOString()
         };
 

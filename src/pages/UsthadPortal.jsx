@@ -20,6 +20,7 @@ import {
   normalizeClassStr,
   normalizeDivisionStr,
   formatClassDivisionLabel,
+  collectMadrasaClasses,
   getPrayerStatus,
   computeDailyIbadahMetrics,
   getPeriodDateRange,
@@ -102,7 +103,14 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   }, [classDropdownOpen]);
 
   // Main navigation sections
-  const [activeSection, setActiveSection] = useState('home'); // 'home' | 'roster' | 'attendance' | 'ibadah' | 'homework' | 'leaves' | 'diary' | 'exams' | 'ranking' | 'fees' | 'checkin'
+  const [activeSection, setActiveSectionState] = useState('home'); // 'home' | 'roster' | 'attendance' | 'ibadah' | 'homework' | 'leaves' | 'diary' | 'exams' | 'ranking' | 'fees' | 'checkin'
+  const [attProxyClassKey, setAttProxyClassKey] = useState(null); // null => own activeClass; string => substitute class key inside Attendance only
+  const setActiveSection = (sectionId) => {
+    if (sectionId !== 'attendance' && attProxyClassKey !== null) {
+      setAttProxyClassKey(null);
+    }
+    setActiveSectionState(sectionId);
+  };
   const [confirmRemoveStudent, setConfirmRemoveStudent] = useState(null);
   const [removingStudent, setRemovingStudent] = useState(false);
 
@@ -184,33 +192,86 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   };
 
   // =====================================
-  // 2. ATTENDANCE MANAGER (Date + Status + Late Arrival Time)
+  // 2. ATTENDANCE MANAGER (Date + Status + Late Arrival Time + Substitute Class Selector)
   // =====================================
   const [attDate, setAttDate] = useState(todayStr);
   const [attDraft, setAttDraft] = useState({}); // { [studentId]: { status, is_late, arrival_time, note } }
   const [savingAtt, setSavingAtt] = useState(false);
 
-  const activeStudentIds = new Set(sortedStudents.map(s => s.id));
+  const effectiveAttProxyClassKey = activeSection === 'attendance' ? attProxyClassKey : null;
 
-  // Deduplicate attendance per active class student for the selected date (keeping latest record)
+  const madrasaCodeUpper = (madrasaCode || '').trim().toUpperCase();
+  const madrasaApprovedTeachers = teachers.filter(
+    t => (t.madrasa_code || '').trim().toUpperCase() === madrasaCodeUpper && isRecordApproved(t)
+  );
+  const madrasaApprovedStudents = students.filter(
+    s => (s.madrasa_code || '').trim().toUpperCase() === madrasaCodeUpper && !isRecordRemoved(s) && isRecordApproved(s)
+  );
+  const allMadrasaClasses = collectMadrasaClasses({
+    teachers: madrasaApprovedTeachers,
+    students: madrasaApprovedStudents,
+    madrasaCode
+  });
+
+  const myAttendanceClasses = (assignedClasses.length === 0 ? [activeClass] : assignedClasses).map((cls, idx) => {
+    const normCls = normalizeClassStr(cls.class_name);
+    const normDiv = normalizeDivisionStr(cls.division);
+    return {
+      key: `${normCls.toLowerCase()}___${normDiv.toLowerCase()}`,
+      idx,
+      class_name: normCls,
+      division: normDiv,
+      full_label: formatClassDivisionLabel(normCls, normDiv)
+    };
+  });
+  const myClassKeySet = new Set(myAttendanceClasses.map(c => c.key));
+  const otherAttendanceClasses = allMadrasaClasses.filter(c => !myClassKeySet.has(c.key));
+  const selectedOtherClass = effectiveAttProxyClassKey
+    ? otherAttendanceClasses.find(c => c.key === effectiveAttProxyClassKey) || null
+    : null;
+  const isSubstituteMode = !!selectedOtherClass;
+  const attActiveClass = isSubstituteMode ? selectedOtherClass : activeClass;
+  const attStudents = isSubstituteMode
+    ? sortStudentsBoysFirst(
+        madrasaApprovedStudents.filter(s =>
+          isSameClassAndDivision(s.class_name, s.division, attActiveClass.class_name, attActiveClass.division)
+        )
+      )
+    : sortedStudents;
+
+  const activeStudentIds = new Set(sortedStudents.map(s => s.id));
+  const attStudentIds = new Set(attStudents.map(s => s.id));
+
+  // Deduplicate attendance per student in the active Attendance view class for attDate
   const classAttendanceByStudent = new Map();
   attendance
     .filter(a =>
       a.madrasa_code === madrasaCode &&
       a.date === attDate &&
-      activeStudentIds.has(a.student_id)
+      attStudentIds.has(a.student_id)
     )
     .sort((a, b) => (a.updated_at || a.created_at || '').localeCompare(b.updated_at || b.created_at || ''))
     .forEach(rec => {
       classAttendanceByStudent.set(rec.student_id, rec);
     });
   const classAttendanceForDate = Array.from(classAttendanceByStudent.values());
+  const substituteMarkersForDate = Array.from(
+    new Set(
+      classAttendanceForDate
+        .filter(rec => rec.isSubstitute && rec.markedByUsthadName)
+        .map(rec => rec.markedByUsthadName)
+    )
+  );
 
-  // Sync draft when date or class or attendance collection updates
+  const attRecordsSignature = classAttendanceForDate
+    .map(a => `${a.student_id}:${a.status}:${a.is_late}:${a.arrival_time || ''}:${a.updated_at || ''}`)
+    .join('|');
+
+  // Sync draft when date, class, substitute selection, or live attendance records update
   useEffect(() => {
     const next = {};
-    sortedStudents.forEach(st => {
-      const existing = classAttendanceForDate.find(a => a.student_id === st.id);
+    attStudents.forEach(st => {
+      const existing = classAttendanceByStudent.get(st.id);
       if (existing) {
         next[st.id] = {
           status: existing.status || 'Present',
@@ -221,9 +282,9 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
       }
     });
     setAttDraft(next);
-  }, [attDate, selectedClassIndex, attendance.length, sortedStudents.length]);
+  }, [attDate, selectedClassIndex, effectiveAttProxyClassKey, attRecordsSignature, attStudents.length]);
 
-  // Deduplicated today's attendance stats strictly for active class students (never > 100%)
+  // Deduplicated today's attendance stats strictly for own assigned active class students (never > 100%)
   const todayAttendanceByStudent = new Map();
   attendance
     .filter(a =>
@@ -257,19 +318,29 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     }));
   };
 
+  const getAttendanceAuditMeta = () => ({
+    markedByUsthadId: currentUsthad?.id || null,
+    markedByUsthadName: isSadarViewing
+      ? (madrasa?.sadar_name ? `${madrasa.sadar_name} (Sadar)` : 'Sadar Usthad')
+      : (currentUsthad?.name || 'Class Usthad'),
+    isSubstitute: isSubstituteMode
+  });
+
   const handleSaveAttendanceBatch = async () => {
-    const recordsToSave = sortedStudents
+    const auditMeta = getAttendanceAuditMeta();
+    const recordsToSave = attStudents
       .filter(st => attDraft[st.id]?.status)
       .map(st => ({
         student_id: st.id,
         madrasa_code: madrasaCode,
-        class_name: activeClass.class_name,
-        division: activeClass.division || 'None',
+        class_name: attActiveClass.class_name,
+        division: attActiveClass.division || 'None',
         date: attDate,
         status: attDraft[st.id].status,
         is_late: attDraft[st.id].is_late || attDraft[st.id].status === 'Late',
         arrival_time: attDraft[st.id].arrival_time || '',
-        note: attDraft[st.id].note || ''
+        note: attDraft[st.id].note || '',
+        ...auditMeta
       }));
 
     if (recordsToSave.length === 0) {
@@ -282,16 +353,22 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   };
 
   const handleMarkAllPresent = async () => {
-    const records = sortedStudents.map(st => ({
+    if (attStudents.length === 0) {
+      showToast('No approved students in this class.', 'error');
+      return;
+    }
+    const auditMeta = getAttendanceAuditMeta();
+    const records = attStudents.map(st => ({
       student_id: st.id,
       madrasa_code: madrasaCode,
-      class_name: activeClass.class_name,
-      division: activeClass.division || 'None',
+      class_name: attActiveClass.class_name,
+      division: attActiveClass.division || 'None',
       date: attDate,
       status: 'Present',
       is_late: false,
       arrival_time: '',
-      note: ''
+      note: '',
+      ...auditMeta
     }));
     await markAttendance(records);
   };
@@ -826,6 +903,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                               aria-selected={isSelected}
                               onClick={() => {
                                 setSelectedClassIndex(idx);
+                                setAttProxyClassKey(null);
                                 setClassDropdownOpen(false);
                               }}
                               className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer text-left ${
@@ -1140,18 +1218,60 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
         )}
 
         {/* =============================
-            SECTION 2: ATTENDANCE MANAGEMENT (With Date + Late Coming + Arrival Time)
+            SECTION 2: ATTENDANCE MANAGEMENT (With Date + Late Coming + Arrival Time + Substitute Class Mode)
             ============================= */}
         {activeSection === 'attendance' && (
           <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-black text-slate-900">Attendance Manager</h2>
-                <p className="text-xs text-slate-500">
-                  {formatClassDivisionLabel(activeClass.class_name, activeClass.division)} • Supports Present, Absent, Late (Arrival Time), Excused, Leave & Sick
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-lg font-black text-slate-900">Attendance Manager</h2>
+                  {isSubstituteMode && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10.5px] font-black uppercase tracking-wide">
+                      Substitute (Attendance Only)
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {formatClassDivisionLabel(attActiveClass.class_name, attActiveClass.division)} • {attStudents.length} Student{attStudents.length === 1 ? '' : 's'} • Supports Present, Absent, Late (Arrival Time), Excused, Leave & Sick
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Attendance Class Selector"
+                  value={isSubstituteMode ? `other:${selectedOtherClass.key}` : `mine:${selectedClassIndex}`}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val.startsWith('mine:')) {
+                      setAttProxyClassKey(null);
+                      setSelectedClassIndex(Number(val.slice(5)));
+                    } else if (val.startsWith('other:')) {
+                      setAttProxyClassKey(val.slice(6));
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold outline-none cursor-pointer ${
+                    isSubstituteMode
+                      ? 'border-amber-300 bg-amber-50 text-amber-950 focus:ring-2 focus:ring-amber-400'
+                      : 'border-emerald-200 bg-[#F2F8F4] text-[#064E3B] focus:ring-2 focus:ring-[#10B981]'
+                  }`}
+                >
+                  <optgroup label="My Classes">
+                    {myAttendanceClasses.map(cls => (
+                      <option key={cls.key} value={`mine:${cls.idx}`}>
+                        {cls.full_label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  {otherAttendanceClasses.length > 0 && (
+                    <optgroup label="Other Madrasa Classes (Attendance Only)">
+                      {otherAttendanceClasses.map(cls => (
+                        <option key={cls.key} value={`other:${cls.key}`}>
+                          {cls.full_label}{cls.usthads.length > 0 ? ` (${cls.usthads.join(', ')})` : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
                 <input
                   type="date"
                   value={attDate}
@@ -1176,12 +1296,48 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
               </div>
             </div>
 
-            {sortedStudents.length === 0 ? (
+            {isSubstituteMode && (
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <UserCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-extrabold text-amber-950">
+                      Substitute Attendance Mode: {formatClassDivisionLabel(attActiveClass.class_name, attActiveClass.division)}
+                    </div>
+                    <p className="text-[11px] text-amber-800 mt-0.5">
+                      {selectedOtherClass?.usthads?.length > 0
+                        ? `Assigned Usthad: ${selectedOtherClass.usthads.join(', ')} • `
+                        : ''}
+                      Saved attendance entries will record <strong>Marked by {getAttendanceAuditMeta().markedByUsthadName}</strong> (Substitute). Roster, Fees, Homework, Diary & Exams remain restricted to your own classes.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAttProxyClassKey(null)}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold text-[11px] shrink-0 transition cursor-pointer"
+                >
+                  Return to My Class
+                </button>
+              </div>
+            )}
+
+            {!isSubstituteMode && substituteMarkersForDate.length > 0 && (
+              <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 flex items-center gap-2 text-xs text-amber-900 font-semibold">
+                <UserCheck className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Substitute attendance on {attDate}: Marked by <strong>{substituteMarkersForDate.join(', ')}</strong>
+                </span>
+              </div>
+            )}
+
+            {attStudents.length === 0 ? (
               <p className="text-xs text-slate-400 py-8 text-center">No approved students in this class.</p>
             ) : (
               <div className="divide-y divide-slate-100">
-                {sortedStudents.map(st => {
+                {attStudents.map(st => {
                   const draft = attDraft[st.id] || {};
+                  const existingRec = classAttendanceByStudent.get(st.id);
                   const currentStatus = draft.status || '';
                   const isLate = draft.is_late || currentStatus === 'Late';
 
@@ -1197,8 +1353,23 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                             bgClass={(st.gender || '').toLowerCase() === 'boy' ? 'bg-blue-100 text-blue-800' : 'bg-pink-100 text-pink-800'}
                           />
                           <div>
-                            <div className="font-bold text-slate-900 text-sm">
-                              #{st.roll_number} {st.name}
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-slate-900 text-sm">
+                                #{st.roll_number} {st.name}
+                              </span>
+                              {existingRec?.markedByUsthadName && (
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    existingRec.isSubstitute
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                                  }`}
+                                >
+                                  {existingRec.isSubstitute
+                                    ? `Sub • Marked by ${existingRec.markedByUsthadName}`
+                                    : `Marked by ${existingRec.markedByUsthadName}`}
+                                </span>
+                              )}
                             </div>
                             <span className="text-[10.5px] text-slate-400 font-semibold">{st.gender}</span>
                           </div>

@@ -342,7 +342,23 @@ export function AdminAttendanceView({
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-slate-500">
-                        {att.arrival_time ? `Arrival: ${att.arrival_time}` : '-'}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {att.arrival_time && <span>Arrival: {att.arrival_time}</span>}
+                          {att.markedByUsthadName && (
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${
+                                att.isSubstitute
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              }`}
+                            >
+                              {att.isSubstitute
+                                ? `Sub • Marked by ${att.markedByUsthadName}`
+                                : `Marked by ${att.markedByUsthadName}`}
+                            </span>
+                          )}
+                          {!att.arrival_time && !att.markedByUsthadName && <span>-</span>}
+                        </div>
                       </td>
                     </tr>
                   );

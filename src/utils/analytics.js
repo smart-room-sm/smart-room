@@ -383,3 +383,77 @@ export function computeLetterGrade(pct) {
   if (pct >= 40) return 'D';
   return 'Needs Support';
 }
+
+/**
+ * Collect and sort all unique active classes & divisions in a madrasa
+ * from teachers' assignments and enrolled students.
+ */
+export function collectMadrasaClasses({ teachers = [], students = [], madrasaCode = '' }) {
+  const codeUpper = (madrasaCode || '').trim().toUpperCase();
+  if (!codeUpper) return [];
+
+  const classMap = new Map();
+
+  const ensureClassEntry = (rawClassName, rawDivName, usthadObj) => {
+    if (!rawClassName) return;
+    const normalizedClass = normalizeClassStr(rawClassName);
+    const normalizedDiv = normalizeDivisionStr(rawDivName);
+    const classNum = normalizedClass.replace(/^Class\s*/i, '').trim();
+    const key = `${normalizedClass.toLowerCase()}___${normalizedDiv.toLowerCase()}`;
+
+    if (!classMap.has(key)) {
+      classMap.set(key, {
+        key,
+        class_name: normalizedClass,
+        raw_class: String(rawClassName).trim(),
+        class_number: classNum || String(rawClassName).trim(),
+        division: normalizedDiv,
+        display_label: normalizedDiv !== 'None' ? `${classNum || rawClassName} ${normalizedDiv}` : (classNum || rawClassName),
+        full_label: formatClassDivisionLabel(normalizedClass, normalizedDiv),
+        usthads: usthadObj?.name ? [usthadObj.name] : [],
+        usthad_ids: usthadObj?.id ? [usthadObj.id] : []
+      });
+    } else if (usthadObj?.name) {
+      const existing = classMap.get(key);
+      if (!existing.usthads.includes(usthadObj.name)) {
+        existing.usthads.push(usthadObj.name);
+        if (usthadObj.id) existing.usthad_ids.push(usthadObj.id);
+      }
+    }
+  };
+
+  teachers.forEach(tch => {
+    if (!tch || (tch.madrasa_code || '').trim().toUpperCase() !== codeUpper) return;
+    (tch.classes || []).forEach(c => {
+      if (c?.class_name) {
+        ensureClassEntry(c.class_name, c.division, { id: tch.id, name: tch.name });
+      }
+    });
+  });
+
+  students.forEach(st => {
+    if (!st || (st.madrasa_code || '').trim().toUpperCase() !== codeUpper || !st.class_name) return;
+    const fallbackUsthad = teachers.find(t => t.id === st.usthad_id);
+    ensureClassEntry(
+      st.class_name,
+      st.division,
+      fallbackUsthad ? { id: fallbackUsthad.id, name: fallbackUsthad.name } : null
+    );
+  });
+
+  const parseClassSortOrder = (item) => {
+    const raw = (item.class_number || item.class_name || '').toString().trim();
+    if (raw === '+1' || raw === 'Class +1') return 11;
+    if (raw === '+2' || raw === 'Class +2') return 12;
+    return parseInt(raw.replace(/\D/g, ''), 10) || 0;
+  };
+
+  return Array.from(classMap.values()).sort((a, b) => {
+    const numA = parseClassSortOrder(a);
+    const numB = parseClassSortOrder(b);
+    if (numA !== numB) return numA - numB;
+    const divA = a.division === 'None' ? '' : a.division;
+    const divB = b.division === 'None' ? '' : b.division;
+    return divA.localeCompare(divB);
+  });
+}
