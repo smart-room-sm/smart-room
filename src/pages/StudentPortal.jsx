@@ -481,10 +481,16 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
 
   const secondaryMenuItems = [
     {
-      id: 'attendance',
-      label: 'Attendance',
-      sub: `${attendancePercentage}% rate • ${presentDays}/${totalAttendanceDays}`,
-      icon: CheckCircle2
+      id: 'ranking',
+      label: 'Ranking',
+      sub: myIbadahRankEntry ? `Rank #${myIbadahRankEntry.rank} in class` : 'Leaderboard',
+      icon: Trophy
+    },
+    {
+      id: 'leave',
+      label: 'Leave',
+      sub: `${myLeaves.length} request${myLeaves.length === 1 ? '' : 's'}`,
+      icon: Send
     },
     {
       id: 'fees',
@@ -492,6 +498,12 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
       sub: studentPendingDues > 0 ? `₹${studentPendingDues.toLocaleString('en-IN')} due` : 'All Paid',
       icon: DollarSign,
       badge: studentPendingDues > 0 ? 'Due' : null
+    },
+    {
+      id: 'attendance',
+      label: 'Attendance',
+      sub: `${attendancePercentage}% rate • ${presentDays}/${totalAttendanceDays}`,
+      icon: CheckCircle2
     },
     {
       id: 'exams',
@@ -504,12 +516,6 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
       label: 'Diary',
       sub: `${myDiaryEntries.length} class notes`,
       icon: FileText
-    },
-    {
-      id: 'ranking',
-      label: 'Ranking',
-      sub: myIbadahRankEntry ? `Rank #${myIbadahRankEntry.rank} in class` : 'Leaderboard',
-      icon: Trophy
     }
   ].filter(item => portalVisibility[item.id] !== false);
 
@@ -517,7 +523,7 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
     { id: 'home', label: 'Home', icon: Home },
     { id: 'ibadah', label: 'Ibadah', icon: Award },
     { id: 'homework', label: 'Homework', icon: BookOpen, badge: pendingHwCount > 0 ? pendingHwCount : 0 },
-    { id: 'leave', label: 'Leave', icon: Send },
+    { id: 'ranking', label: 'Ranking', icon: Trophy },
     { id: 'menu', label: 'Menu', icon: Menu }
   ];
 
@@ -1884,9 +1890,10 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
         <div className="max-w-xl mx-auto px-1.5 py-1.5 grid grid-cols-5 items-center">
           {bottomNavItems.map(item => {
             const Icon = item.icon;
+            const bottomDirectIds = new Set(bottomNavItems.map(b => b.id));
             const isMenuSecondaryActive =
               item.id === 'menu' &&
-              (showMenuDrawer || secondaryMenuItems.some(sec => sec.id === activeTab));
+              (showMenuDrawer || secondaryMenuItems.some(sec => !bottomDirectIds.has(sec.id) && sec.id === activeTab));
             const active = item.id === 'menu' ? isMenuSecondaryActive : (!showMenuDrawer && activeTab === item.id);
 
             return (
