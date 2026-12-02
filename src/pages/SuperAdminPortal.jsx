@@ -3,12 +3,12 @@ import { useData } from '../context/DataContext';
 import {
   Building2, Users, GraduationCap, School, Plus, Search, Filter,
   ExternalLink, Copy, Share2, Key, Edit3, Trash2, Power, Calendar,
-  CheckCircle2, AlertCircle, RefreshCw, Send, Shield, Smartphone, Globe, Sparkles, LogOut
+  CheckCircle2, AlertCircle, RefreshCw, Send, Shield, Smartphone, Globe, Sparkles, LogOut, Lock
 } from 'lucide-react';
 import { BrandIcon } from '../components/BrandLogo';
 import { upsertSavedSession } from '../utils/sessions';
 
-export default function SuperAdminPortal({ onNavigate }) {
+export default function SuperAdminPortal({ onNavigate, onLockSuperAdmin }) {
   const {
     madrasas,
     teachers,
@@ -162,7 +162,19 @@ export default function SuperAdminPortal({ onNavigate }) {
               </p>
             </div>
 
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-2.5 shrink-0">
+            <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 sm:gap-2.5 shrink-0">
+              {onLockSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={onLockSuperAdmin}
+                  className="flex items-center gap-1.5 px-3 py-2 sm:py-2.5 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-100 border border-red-400/30 font-bold text-xs sm:text-sm whitespace-nowrap transition cursor-pointer"
+                  title="Lock Main Admin Portal & Require Login Again"
+                >
+                  <Lock className="w-3.5 h-3.5 text-red-300 shrink-0" />
+                  <span>Lock / Log Out</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {

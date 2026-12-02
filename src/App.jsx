@@ -15,19 +15,21 @@ import {
   buildRouteUrl,
   savePwaContext,
   clearPwaContext,
-  resolveFallbackPwaContext,
   updateDynamicManifest
 } from './utils/pwaContext';
 import {
   SUPERADMIN_AUTH_KEY,
   upsertSavedSession,
+  removeSavedSession,
   clearActiveUserSession
 } from './utils/sessions';
 
 function AppContent() {
   const { madrasas, teachers, students, toastMessage, showToast } = useData();
 
-  // Parse URL query parameters, falling back to saved PWA / session context when launched at root `/`
+  // Parse URL query parameters strictly.
+  // Bare root `/` without `?madrasa=...` ALWAYS opens Main Admin (Super Admin Login Gate / Portal),
+  // NEVER auto-redirecting to previously visited madrasa portals.
   const getUrlParams = () => {
     const params = new URLSearchParams(window.location.search);
     const madrasa = params.get('madrasa') || null;
@@ -70,6 +72,7 @@ function AppContent() {
       };
     }
 
+    // Explicit Madrasa URL (`?madrasa=...`) or Madrasa PWA start_url
     if (madrasa) {
       const parsedRoute = {
         madrasa,
@@ -86,28 +89,14 @@ function AppContent() {
       return parsedRoute;
     }
 
-    // Root `/` without madrasa parameter: check saved PWA/portal/session context first
-    // so launching an installed PWA from any Madrasa/Portal NEVER lands on Super Admin.
-    const fallback = resolveFallbackPwaContext();
-    if (fallback && fallback.madrasa) {
-      if (fallback.url && window.location.search !== (fallback.url.includes('?') ? `?${fallback.url.split('?')[1]}` : '')) {
-        try {
-          window.history.replaceState({}, '', fallback.url);
-        } catch (e) {
-          console.error(e);
-        }
-      }
-      savePwaContext(fallback);
-      return fallback;
-    }
-
+    // Bare root `/` without `?madrasa=...`: always route to Main Admin (Super Admin gate / portal)
     return {
       madrasa: null,
-      role: null,
+      role: 'superadmin',
       join: false,
       teacher: null,
       student: null,
-      view: null,
+      view: 'superadmin',
       roleWindow: null,
       isSadarViewing: false,
       fromSuperAdmin: false
@@ -225,6 +214,7 @@ function AppContent() {
   const handleClearSuperAdminSession = () => {
     setIsSuperAdminAuth(false);
     try {
+      removeSavedSession({ role: 'superadmin' });
       localStorage.removeItem(SUPERADMIN_AUTH_KEY);
     } catch (e) {
       console.error(e);
@@ -397,6 +387,11 @@ function AppContent() {
     return (
       <SuperAdminPortal
         onNavigate={navigateTo}
+        onLockSuperAdmin={() => {
+          handleClearSuperAdminSession();
+          showToast('Main Admin locked. Sign in again to access.');
+          navigateTo({ view: 'superadmin' });
+        }}
       />
     );
   };
