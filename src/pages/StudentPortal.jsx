@@ -21,7 +21,7 @@ import {
   GraduationCap, Calendar, Award, BookOpen, CheckCircle2,
   Clock, Flame, Check, Plus, AlertCircle, ChevronRight, ChevronLeft,
   Home, User, Send, DollarSign, FileText, Trophy, Users,
-  Bell, Sparkles, X, LogOut, Search, Save, Receipt, Printer
+  Bell, Sparkles, X, LogOut, Search, Save, Receipt, Printer, Menu, Camera
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -67,7 +67,13 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
   );
 
   // Active Section Navigation
-  const [activeTab, setActiveTab] = useState('home'); // 'home' | 'ibadah' | 'attendance' | 'homework' | 'fees' | 'exams' | 'diary' | 'leave' | 'ranking'
+  const [activeTab, setActiveTabState] = useState('home'); // 'home' | 'ibadah' | 'attendance' | 'homework' | 'fees' | 'exams' | 'diary' | 'leave' | 'ranking'
+  const [showMenuDrawer, setShowMenuDrawer] = useState(false);
+
+  const setActiveTab = (tabId) => {
+    setShowMenuDrawer(false);
+    setActiveTabState(tabId);
+  };
 
   // Photo Upload + Cropper
   const photoInputRef = useRef(null);
@@ -473,6 +479,48 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
   const portalVisibility = madrasa?.portal_modules || {};
   const navTabs = allNavTabs.filter(t => t.id === 'home' || portalVisibility[t.id] !== false);
 
+  const secondaryMenuItems = [
+    {
+      id: 'attendance',
+      label: 'Attendance',
+      sub: `${attendancePercentage}% rate • ${presentDays}/${totalAttendanceDays}`,
+      icon: CheckCircle2
+    },
+    {
+      id: 'fees',
+      label: 'Fees',
+      sub: studentPendingDues > 0 ? `₹${studentPendingDues.toLocaleString('en-IN')} due` : 'All Paid',
+      icon: DollarSign,
+      badge: studentPendingDues > 0 ? 'Due' : null
+    },
+    {
+      id: 'exams',
+      label: 'Exams',
+      sub: `${publishedExams.length} published`,
+      icon: Sparkles
+    },
+    {
+      id: 'diary',
+      label: 'Diary',
+      sub: `${myDiaryEntries.length} class notes`,
+      icon: FileText
+    },
+    {
+      id: 'ranking',
+      label: 'Ranking',
+      sub: myIbadahRankEntry ? `Rank #${myIbadahRankEntry.rank} in class` : 'Leaderboard',
+      icon: Trophy
+    }
+  ].filter(item => portalVisibility[item.id] !== false);
+
+  const bottomNavItems = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'ibadah', label: 'Ibadah', icon: Award },
+    { id: 'homework', label: 'Homework', icon: BookOpen, badge: pendingHwCount > 0 ? pendingHwCount : 0 },
+    { id: 'leave', label: 'Leave', icon: Send },
+    { id: 'menu', label: 'Menu', icon: Menu }
+  ];
+
   // Calendar grid helper
   const renderCalendarDays = () => {
     const { year, month } = calendarMonth;
@@ -594,11 +642,11 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
               </div>
             </div>
 
-            {/* Desktop/Tablet Top Navigation Bar */}
-            <div className="hidden md:flex items-center gap-1 bg-black/20 p-1 rounded-xl border border-white/10 overflow-x-auto">
+            {/* Desktop Navigation Bar (lg+ screens; Mobile & Tablet use clean 5-item bottom bar) */}
+            <div className="hidden lg:flex items-center gap-1 bg-black/20 p-1 rounded-xl border border-white/10">
               {navTabs.map(tab => {
                 const Icon = tab.icon;
-                const active = activeTab === tab.id;
+                const active = activeTab === tab.id && !showMenuDrawer;
                 return (
                   <button
                     key={tab.id}
@@ -621,6 +669,18 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => setShowMenuDrawer(prev => !prev)}
+                className={`py-1.5 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  showMenuDrawer
+                    ? 'bg-[#22C55E] text-[#071326] shadow-xs'
+                    : 'text-emerald-100/80 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Menu className="w-3.5 h-3.5 shrink-0" />
+                <span>Menu</span>
+              </button>
             </div>
           </div>
         </div>
@@ -1679,25 +1739,221 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
         rankInfo={selectedMarkCardExam ? getExamRankInfo(selectedMarkCardExam) : null}
       />
 
-      {/* Mobile Bottom Navigation Bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-[#E2ECE6] px-2 py-1.5 shadow-2xl flex items-center justify-start gap-1 overflow-x-auto">
-        {navTabs.map(tab => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-bold shrink-0 cursor-pointer ${
-                active ? 'text-[#064E3B] bg-emerald-50' : 'text-slate-400'
-              }`}
-            >
-              <Icon className={`w-4 h-4 ${active ? 'text-[#10B981]' : ''}`} />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Menu Drawer Overlay (Remaining Sections + Student Profile & Session Options) */}
+      {showMenuDrawer && (
+        <div
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 md:p-4"
+          onClick={() => setShowMenuDrawer(false)}
+        >
+          <div
+            role="dialog"
+            aria-label="Student Portal Menu"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-lg rounded-t-3xl md:rounded-3xl shadow-2xl border border-[#E2ECE6] max-h-[88vh] overflow-y-auto pb-6 md:pb-5 animate-fade-in"
+          >
+            {/* Drawer Header */}
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white/95 backdrop-blur-xs z-10">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-[#064E3B] flex items-center justify-center">
+                  <Menu className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-900 text-sm sm:text-base">Student Menu</h3>
+                  <p className="text-[11px] text-slate-500">More sections, profile & account options</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Menu"
+                onClick={() => setShowMenuDrawer(false)}
+                className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5">
+              {/* More Sections Grid */}
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+                  Academic & Portal Sections
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {secondaryMenuItems.map(item => {
+                    const Icon = item.icon;
+                    const isCurrent = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveTab(item.id)}
+                        className={`p-3.5 rounded-2xl border text-left transition flex items-center justify-between gap-2.5 cursor-pointer ${
+                          isCurrent
+                            ? 'bg-emerald-50 border-[#10B981] ring-1 ring-[#10B981]'
+                            : 'bg-[#F8FAF9] hover:bg-emerald-50/70 border-[#E2ECE6]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                            isCurrent
+                              ? 'bg-[#064E3B] text-[#22C55E] border-[#064E3B]'
+                              : 'bg-white text-[#064E3B] border-emerald-200'
+                          }`}>
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-extrabold text-slate-900 text-xs sm:text-sm flex items-center gap-1.5">
+                              <span>{item.label}</span>
+                              {item.badge && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9px] font-black">
+                                  {item.badge}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate">{item.sub}</div>
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Student Profile & Session Options */}
+              <div className="p-4 rounded-2xl bg-[#F2F8F4] border border-[#E2ECE6] space-y-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Student Profile & Session
+                </div>
+
+                <div className="flex items-center justify-between gap-3 bg-white p-3 rounded-xl border border-emerald-100">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar
+                      src={student.photo_url}
+                      name={student.name}
+                      sizeClass="w-10 h-10"
+                      textClass="text-sm"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-slate-900 text-xs sm:text-sm truncate">{student.name}</div>
+                      <div className="text-[11px] text-slate-500 truncate">
+                        {formatClassDivisionLabel(student.class_name, student.division)} • Roll #{student.roll_number}
+                      </div>
+                      <div className="text-[10.5px] text-slate-400 truncate">
+                        Parent: {student.parent_name || 'N/A'} • {student.phone || 'N/A'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenuDrawer(false);
+                      photoInputRef.current?.click();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border border-emerald-200 text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Photo</span>
+                  </button>
+                </div>
+
+                {savedSiblingStudents.length > 1 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10.5px] font-bold text-slate-500 uppercase">Switch Saved Student</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {savedSiblingStudents.map(sib => (
+                        <button
+                          key={sib.id}
+                          type="button"
+                          onClick={() => {
+                            setShowMenuDrawer(false);
+                            handleSwitchChild(sib);
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                            sib.id === studentId
+                              ? 'bg-[#064E3B] text-white border-[#064E3B]'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50'
+                          }`}
+                        >
+                          {sib.name} (Roll #{sib.roll_number})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('home')}
+                    className="py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Home className="w-3.5 h-3.5 text-[#064E3B]" />
+                    <span>Dashboard Home</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenuDrawer(false);
+                      handleSwitchAccount();
+                    }}
+                    className="py-2 px-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Switch Account</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fixed 5-Item Bottom Navigation Bar (Mobile & Tablet — Zero Horizontal Scroll) */}
+      <nav
+        aria-label="Student Bottom Navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2ECE6] shadow-2xl"
+      >
+        <div className="max-w-xl mx-auto px-1.5 py-1.5 grid grid-cols-5 items-center">
+          {bottomNavItems.map(item => {
+            const Icon = item.icon;
+            const isMenuSecondaryActive =
+              item.id === 'menu' &&
+              (showMenuDrawer || secondaryMenuItems.some(sec => sec.id === activeTab));
+            const active = item.id === 'menu' ? isMenuSecondaryActive : (!showMenuDrawer && activeTab === item.id);
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (item.id === 'menu') {
+                    setShowMenuDrawer(prev => !prev);
+                  } else {
+                    setActiveTab(item.id);
+                  }
+                }}
+                className={`w-full min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-2xl transition cursor-pointer ${
+                  active ? 'text-[#064E3B] font-black' : 'text-slate-500 hover:text-slate-800 font-semibold'
+                }`}
+              >
+                <div className={`relative p-1 rounded-xl transition ${active ? 'bg-emerald-100 text-[#064E3B]' : 'bg-transparent'}`}>
+                  <Icon className="w-5 h-5 shrink-0" />
+                  {item.badge > 0 && (
+                    <span className="absolute -top-1 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[9px] font-black flex items-center justify-center leading-none">
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
+                <span className={`text-[10.5px] leading-tight truncate max-w-full ${active ? 'text-[#064E3B] font-extrabold' : 'text-slate-600'}`}>
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }
