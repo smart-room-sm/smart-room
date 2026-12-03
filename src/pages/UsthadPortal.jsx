@@ -71,16 +71,18 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     showToast
   } = useData();
 
+  const normalizedMadrasaCode = (madrasaCode || '').trim().toUpperCase();
   const currentUsthad = teachers.find(t => t.id === teacherId);
   const madrasa = madrasas.find(
-    m => (m.code || '').trim().toUpperCase() === (madrasaCode || '').trim().toUpperCase()
+    m => (m.code || '').trim().toUpperCase() === normalizedMadrasaCode
   );
-  const assignedClasses = currentUsthad?.classes || [];
+  const assignedClasses = (currentUsthad?.classes || []).filter(c => c && normalizeClassStr(c.class_name));
+  const hasAssignedClasses = assignedClasses.length > 0;
 
   const [selectedClassIndex, setSelectedClassIndex] = useState(0);
   const [classDropdownOpen, setClassDropdownOpen] = useState(false);
   const classDropdownRef = useRef(null);
-  const activeClass = assignedClasses[selectedClassIndex] || assignedClasses[0] || { class_name: 'Class 1', division: 'None' };
+  const activeClass = hasAssignedClasses ? (assignedClasses[selectedClassIndex] || assignedClasses[0]) : null;
 
   // Close custom class dropdown on outside click or Escape key
   useEffect(() => {
@@ -177,14 +179,33 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
 
   const todayStr = new Date().toISOString().split('T')[0];
 
-  // Filter students belonging to active class & division
-  const classStudents = students.filter(s => {
-    const matchMadrasa = s.madrasa_code === madrasaCode;
-    const notRemoved = !isRecordRemoved(s);
-    return matchMadrasa && notRemoved && isSameClassAndDivision(s.class_name, s.division, activeClass?.class_name, activeClass?.division);
-  });
+  const isAssignedToStudentClass = (clsName, divName) =>
+    hasAssignedClasses &&
+    assignedClasses.some(c => isSameClassAndDivision(clsName, divName, c.class_name, c.division));
 
-  const pendingStudents = classStudents.filter(isRecordPending);
+  // Filter approved/enrolled students belonging to active assigned class & division
+  const classStudents = activeClass
+    ? students.filter(s => {
+        const matchMadrasa = (s.madrasa_code || '').trim().toUpperCase() === normalizedMadrasaCode;
+        const notRemoved = !isRecordRemoved(s);
+        return matchMadrasa && notRemoved && isSameClassAndDivision(s.class_name, s.division, activeClass.class_name, activeClass.division);
+      })
+    : [];
+
+  // Pending student join requests strictly scoped to THIS Usthad's own assigned classes & divisions
+  const pendingStudents = hasAssignedClasses
+    ? students.filter(s => {
+        const matchMadrasa = (s.madrasa_code || '').trim().toUpperCase() === normalizedMadrasaCode;
+        const notRemoved = !isRecordRemoved(s);
+        return (
+          matchMadrasa &&
+          notRemoved &&
+          isRecordPending(s) &&
+          isAssignedToStudentClass(s.class_name, s.division)
+        );
+      })
+    : [];
+
   const approvedStudents = classStudents.filter(isRecordApproved);
   const sortedStudents = sortStudentsBoysFirst(approvedStudents);
   const boyStudents = sortedStudents.filter(s => (s.gender || '').toLowerCase() === 'boy');
@@ -236,7 +257,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     madrasaCode
   });
 
-  const myAttendanceClasses = (assignedClasses.length === 0 ? [activeClass] : assignedClasses).map((cls, idx) => {
+  const myAttendanceClasses = assignedClasses.map((cls, idx) => {
     const normCls = normalizeClassStr(cls.class_name);
     const normDiv = normalizeDivisionStr(cls.division);
     return {
@@ -255,11 +276,13 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   const isSubstituteMode = !!selectedOtherClass;
   const attActiveClass = isSubstituteMode ? selectedOtherClass : activeClass;
   const attStudents = isSubstituteMode
-    ? sortStudentsBoysFirst(
-        madrasaApprovedStudents.filter(s =>
-          isSameClassAndDivision(s.class_name, s.division, attActiveClass.class_name, attActiveClass.division)
-        )
-      )
+    ? (attActiveClass
+        ? sortStudentsBoysFirst(
+            madrasaApprovedStudents.filter(s =>
+              isSameClassAndDivision(s.class_name, s.division, attActiveClass.class_name, attActiveClass.division)
+            )
+          )
+        : [])
     : sortedStudents;
 
   const activeStudentIds = new Set(sortedStudents.map(s => s.id));
@@ -451,7 +474,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `Ibadah_Report_${activeClass.class_name}_${ibadahRange.startDate}_to_${ibadahRange.endDate}.csv`;
+    link.download = `Ibadah_Report_${activeClass?.class_name || 'Class'}_${ibadahRange.startDate}_to_${ibadahRange.endDate}.csv`;
     link.click();
     showToast('Ibadah CSV report downloaded!');
   };
@@ -558,8 +581,8 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
 
     const res = await addDiaryEntry({
       madrasa_code: madrasaCode,
-      class_name: activeClass.class_name,
-      division: activeClass.division || 'None',
+      class_name: activeClass?.class_name || '',
+      division: activeClass?.division || 'None',
       teacher_id: teacherId,
       teacher_name: currentUsthad?.name || 'Class Usthad',
       date: diaryDate,
@@ -622,8 +645,8 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
 
     const res = await createExam({
       madrasa_code: madrasaCode,
-      class_name: activeClass.class_name,
-      division: activeClass.division || 'None',
+      class_name: activeClass?.class_name || '',
+      division: activeClass?.division || 'None',
       teacher_id: teacherId,
       teacher_name: currentUsthad?.name || 'Class Usthad',
       type: newExamType,
@@ -778,7 +801,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
       madrasa_code: madrasaCode,
       title: usthadFeeTitle.trim(),
       amount: Number(usthadFeeAmount),
-      description: usthadFeeDesc.trim() || `Class Fee for ${formatClassDivisionLabel(activeClass.class_name, activeClass.division)}`,
+      description: usthadFeeDesc.trim() || `Class Fee for ${activeClass ? formatClassDivisionLabel(activeClass.class_name, activeClass.division) : 'Class'}`,
       due_date: usthadFeeDueDate || 'Term Due',
       applicable_classes: [activeClassKey],
       created_by: currentUsthad?.name || 'Class Usthad',
@@ -1105,7 +1128,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#071326] text-[11px] sm:text-xs font-black shadow-md shadow-emerald-950/30 ring-1 ring-[#22C55E]/60 transition cursor-pointer whitespace-nowrap"
                   >
                     <BookOpen className="w-3.5 h-3.5 shrink-0 text-[#071326]" />
-                    <span>{formatClassDivisionLabel(activeClass.class_name, activeClass.division)}</span>
+                    <span>{activeClass ? formatClassDivisionLabel(activeClass.class_name, activeClass.division) : 'No Class Assigned'}</span>
                     <ChevronDown
                       className={`w-4 h-4 shrink-0 text-[#071326] transition-transform duration-150 ${
                         classDropdownOpen ? 'rotate-180' : ''
@@ -1123,38 +1146,52 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                         Assigned Classes
                       </div>
                       <div className="space-y-0.5 max-h-64 overflow-y-auto">
-                        {(assignedClasses.length === 0 ? [activeClass] : assignedClasses).map((cls, idx) => {
-                          const isSelected = assignedClasses.length === 0 ? idx === 0 : selectedClassIndex === idx;
-                          const label = formatClassDivisionLabel(cls.class_name, cls.division);
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              role="option"
-                              aria-selected={isSelected}
-                              onClick={() => {
-                                setSelectedClassIndex(idx);
-                                setAttProxyClassKey(null);
-                                setClassDropdownOpen(false);
-                              }}
-                              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer text-left ${
-                                isSelected
-                                  ? 'bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/40'
-                                  : 'text-slate-100 hover:bg-white/10 hover:text-white border border-transparent'
-                              }`}
-                            >
-                              <span className="flex items-center gap-2 min-w-0">
-                                <BookOpen
-                                  className={`w-3.5 h-3.5 shrink-0 ${
-                                    isSelected ? 'text-[#22C55E]' : 'text-emerald-400/70'
-                                  }`}
-                                />
-                                <span className="truncate">{label}</span>
-                              </span>
-                              {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-[#22C55E]" />}
-                            </button>
-                          );
-                        })}
+                        {assignedClasses.length === 0 ? (
+                          <div className="px-3 py-2 text-xs text-slate-300">No classes assigned yet</div>
+                        ) : (
+                          assignedClasses.map((cls, idx) => {
+                            const isSelected = selectedClassIndex === idx;
+                            const label = formatClassDivisionLabel(cls.class_name, cls.division);
+                            const pendingForCls = pendingStudents.filter(st =>
+                              isSameClassAndDivision(st.class_name, st.division, cls.class_name, cls.division)
+                            ).length;
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                onClick={() => {
+                                  setSelectedClassIndex(idx);
+                                  setAttProxyClassKey(null);
+                                  setClassDropdownOpen(false);
+                                }}
+                                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer text-left ${
+                                  isSelected
+                                    ? 'bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/40'
+                                    : 'text-slate-100 hover:bg-white/10 hover:text-white border border-transparent'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  <BookOpen
+                                    className={`w-3.5 h-3.5 shrink-0 ${
+                                      isSelected ? 'text-[#22C55E]' : 'text-emerald-400/70'
+                                    }`}
+                                  />
+                                  <span className="truncate">{label}</span>
+                                </span>
+                                <span className="flex items-center gap-1.5 shrink-0">
+                                  {pendingForCls > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black leading-none">
+                                      {pendingForCls}
+                                    </span>
+                                  )}
+                                  {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-[#22C55E]" />}
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
                       </div>
                     </div>
                   )}
@@ -1229,7 +1266,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                   <Clock className="w-4 h-4" />
                 </span>
                 <h3 className="font-bold text-amber-950 text-sm">
-                  {pendingStudents.length} Pending Student Request{pendingStudents.length > 1 ? 's' : ''} ({formatClassDivisionLabel(activeClass.class_name, activeClass.division)})
+                  {pendingStudents.length} Pending Student Request{pendingStudents.length > 1 ? 's' : ''} ({assignedClasses.length > 1 ? 'Your Assigned Classes' : formatClassDivisionLabel(activeClass?.class_name, activeClass?.division)})
                 </h3>
               </div>
               <span className="text-xs text-amber-700 font-semibold">Action Required</span>
@@ -1239,8 +1276,11 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
               {pendingStudents.map(st => (
                 <div key={st.id} className="bg-white p-3.5 rounded-xl border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center flex-wrap gap-2">
                       <span className="font-black text-slate-900 text-sm">{st.name}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#064E3B] text-[10px] font-bold">
+                        {formatClassDivisionLabel(st.class_name, st.division)}
+                      </span>
                       <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold font-mono">
                         Roll #{st.roll_number}
                       </span>
@@ -1446,7 +1486,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                   )}
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {formatClassDivisionLabel(attActiveClass.class_name, attActiveClass.division)} • {attStudents.length} Student{attStudents.length === 1 ? '' : 's'} • Supports Present, Absent, Late (Arrival Time), Excused, Leave & Sick
+                  {attActiveClass ? formatClassDivisionLabel(attActiveClass.class_name, attActiveClass.division) : 'No Class Assigned'} • {attStudents.length} Student{attStudents.length === 1 ? '' : 's'} • Supports Present, Absent, Late (Arrival Time), Excused, Leave & Sick
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1515,7 +1555,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                   <UserCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                   <div>
                     <div className="font-extrabold text-amber-950">
-                      Substitute Attendance Mode: {formatClassDivisionLabel(attActiveClass.class_name, attActiveClass.division)}
+                      Substitute Attendance Mode: {attActiveClass ? formatClassDivisionLabel(attActiveClass.class_name, attActiveClass.division) : ''}
                     </div>
                     <p className="text-[11px] text-amber-800 mt-0.5">
                       {selectedOtherClass?.usthads?.length > 0
@@ -2344,7 +2384,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
               <div>
                 <h2 className="text-lg font-black text-slate-900">Class Performance Analytics</h2>
                 <p className="text-xs text-slate-500">
-                  {formatClassDivisionLabel(activeClass.class_name, activeClass.division)} ({classRankings.startDate} to {classRankings.endDate})
+                  {activeClass ? formatClassDivisionLabel(activeClass.class_name, activeClass.division) : 'No Class Assigned'} ({classRankings.startDate} to {classRankings.endDate})
                 </p>
               </div>
               <button
@@ -2441,7 +2481,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                 <div>
                   <h2 className="text-lg font-black text-slate-900">Class Fees & Quick Marking</h2>
-                  <p className="text-xs text-slate-500">{formatClassDivisionLabel(activeClass.class_name, activeClass.division)}</p>
+                  <p className="text-xs text-slate-500">{activeClass ? formatClassDivisionLabel(activeClass.class_name, activeClass.division) : 'No Class Assigned'}</p>
                 </div>
                 <button
                   onClick={() => setShowUsthadFeeModal(true)}
@@ -2628,7 +2668,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
             <h3 className="font-extrabold text-slate-900 text-base mb-1">Assign Class Homework</h3>
-            <p className="text-xs text-slate-500 mb-4">{formatClassDivisionLabel(activeClass.class_name, activeClass.division)}</p>
+            <p className="text-xs text-slate-500 mb-4">{activeClass ? formatClassDivisionLabel(activeClass.class_name, activeClass.division) : 'No Class Assigned'}</p>
             <form onSubmit={handleCreateHomework} className="space-y-3 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Lesson / Title *</label>
@@ -2662,7 +2702,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
             <h3 className="font-extrabold text-slate-900 text-base mb-1">
               Create {newExamType === 'class_test' ? 'Class Test' : 'Exam'}
             </h3>
-            <p className="text-xs text-slate-500 mb-4">{formatClassDivisionLabel(activeClass.class_name, activeClass.division)}</p>
+            <p className="text-xs text-slate-500 mb-4">{activeClass ? formatClassDivisionLabel(activeClass.class_name, activeClass.division) : 'No Class Assigned'}</p>
             <form onSubmit={handleCreateExam} className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <button type="button" onClick={() => setNewExamType('class_test')} className={`py-2 rounded-xl font-bold border cursor-pointer ${newExamType === 'class_test' ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-slate-50 border-slate-200'}`}>Class Test</button>
@@ -2710,7 +2750,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
       {showUsthadFeeModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
-            <h3 className="font-extrabold text-slate-900 text-base mb-1">Add Fee for {formatClassDivisionLabel(activeClass.class_name, activeClass.division)}</h3>
+            <h3 className="font-extrabold text-slate-900 text-base mb-1">Add Fee for {activeClass ? formatClassDivisionLabel(activeClass.class_name, activeClass.division) : 'Class'}</h3>
             <form onSubmit={handleCreateUsthadFee} className="space-y-3 text-xs mt-4">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Fee Title *</label>
@@ -2770,8 +2810,8 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
         onClose={() => setRankPosterExam(null)}
         madrasaName={madrasa?.name || madrasaCode}
         madrasaCode={madrasaCode}
-        className={activeClass.class_name}
-        division={activeClass.division}
+        className={activeClass?.class_name || ''}
+        division={activeClass?.division || 'None'}
         title={rankPosterExam?.title || 'Assessment Rank Poster'}
         subtitle={rankPosterExam ? `${rankPosterExam.type === 'class_test' ? 'Class Test' : 'Exam'} • ${rankPosterExam.date || ''}` : ''}
         entries={rankPosterExam ? buildExamRankEntries(rankPosterExam) : []}
@@ -2783,8 +2823,8 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
         onClose={() => setShowPerformancePoster(false)}
         madrasaName={madrasa?.name || madrasaCode}
         madrasaCode={madrasaCode}
-        className={activeClass.class_name}
-        division={activeClass.division}
+        className={activeClass?.class_name || ''}
+        division={activeClass?.division || 'None'}
         title={rankingTab === 'overall' ? 'Overall Best Students' : 'Best Ibadah Performance'}
         subtitle={`${classRankings.startDate} to ${classRankings.endDate}`}
         entries={(rankingTab === 'overall' ? classRankings.overallLeaderboard : classRankings.ibadahLeaderboard).map(e => ({
@@ -2925,7 +2965,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                     <div className="min-w-0">
                       <div className="font-extrabold text-slate-900 text-xs sm:text-sm truncate">{currentUsthad.name}</div>
                       <div className="text-[11px] text-slate-500 truncate">
-                        {formatClassDivisionLabel(activeClass.class_name, activeClass.division)} • {madrasa?.name || madrasaCode}
+                        {activeClass ? formatClassDivisionLabel(activeClass.class_name, activeClass.division) : 'No Class Assigned'} • {madrasa?.name || madrasaCode}
                       </div>
                       <div className="text-[10.5px] text-slate-400 truncate">
                         s/o {currentUsthad.father_name || 'N/A'} • {currentUsthad.phone || 'N/A'}

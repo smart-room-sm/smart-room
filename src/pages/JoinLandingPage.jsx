@@ -3,6 +3,11 @@ import { useData } from '../context/DataContext';
 import { BrandLogo } from '../components/BrandLogo';
 import Avatar from '../components/Avatar';
 import {
+  normalizeClassStr,
+  normalizeDivisionStr,
+  isSameClassAndDivision
+} from '../utils/analytics';
+import {
   normalizePhone,
   phonesMatch,
   normalizeName,
@@ -663,11 +668,12 @@ export default function JoinLandingPage({
     '+2'
   ];
 
-  // Filter teachers belonging to active target madrasa (excluding removed)
+  // Filter active approved teachers belonging to active target madrasa (excluding removed)
   const madrasaTeachers = teachers.filter(t =>
     effectiveMadrasaCode &&
     (t.madrasa_code || '').trim().toUpperCase() === effectiveMadrasaCode &&
-    t.status !== 'Removed'
+    !isRecordRemoved(t) &&
+    isRecordApproved(t)
   );
 
   // Collect all unique class assignments with their assigned Usthad
@@ -676,11 +682,10 @@ export default function JoinLandingPage({
     (tch.classes || []).forEach(c => {
       if (!c || !c.class_name) return;
       const rawClass = c.class_name.trim();
-      const rawDiv = (c.division || 'None').trim();
-      const isPlus = rawClass === '+1' || rawClass === '+2' || rawClass === 'Class +1' || rawClass === 'Class +2';
-      const classNum = isPlus ? rawClass.replace(/^Class\s*/i, '').trim() : rawClass.replace(/^Class\s*/i, '').trim();
-      const normalizedClass = isPlus ? classNum : (classNum ? `Class ${classNum}` : rawClass);
-      const normalizedDiv = (!rawDiv || rawDiv.toLowerCase() === 'none') ? 'None' : rawDiv.toUpperCase();
+      const normalizedClass = normalizeClassStr(rawClass);
+      if (!normalizedClass) return;
+      const normalizedDiv = normalizeDivisionStr(c.division);
+      const classNum = normalizedClass.replace(/^Class\s*/i, '').trim();
 
       usthadClassAssignments.push({
         teacherId: tch.id,
@@ -688,7 +693,7 @@ export default function JoinLandingPage({
         teacherPhone: tch.phone,
         class_name: normalizedClass,
         raw_class: rawClass,
-        class_number: classNum || rawClass,
+        class_number: classNum || normalizedClass,
         division: normalizedDiv,
         approvalStatus: tch.approvalStatus
       });
@@ -756,13 +761,9 @@ export default function JoinLandingPage({
   }, [selectedClass, availableDivisions.join(',')]);
 
   // Resolve assigned Usthad(s) for the selected Class and Division
-  const matchingAssignments = usthadClassAssignments.filter(a => {
-    const aClass = (a.class_name || '').trim().toLowerCase();
-    const selClass = (selectedClass || '').trim().toLowerCase();
-    const matchClass = aClass === selClass || (a.raw_class && a.raw_class.trim().toLowerCase() === selClass);
-    const matchDiv = (a.division || 'None').toLowerCase() === (selectedDivision || 'None').toLowerCase();
-    return matchClass && matchDiv;
-  });
+  const matchingAssignments = usthadClassAssignments.filter(a =>
+    isSameClassAndDivision(a.class_name, a.division, selectedClass, selectedDivision)
+  );
   const assignedUsthadNames = Array.from(new Set(matchingAssignments.map(m => m.teacherName)));
   const assignedUsthadId = matchingAssignments[0]?.teacherId || null;
 

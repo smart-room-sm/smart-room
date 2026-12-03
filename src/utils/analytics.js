@@ -21,23 +21,27 @@ export const PRAYER_STATUS_OPTIONS = [
 ];
 
 export function normalizeClassStr(cls) {
-  const raw = (cls || '').toString().trim();
-  const lower = raw.toLowerCase();
-  if (lower === '+1' || lower === 'class +1') return '+1';
-  if (lower === '+2' || lower === 'class +2') return '+2';
-  const stripped = raw.replace(/^class\s*/i, '').trim();
-  return stripped ? `Class ${stripped}` : raw;
+  const raw = (cls || '').toString().replace(/\s+/g, ' ').trim();
+  if (!raw) return '';
+  const stripped = raw.replace(/^(?:class|std|grade)[\s.\-:]*/i, '').trim();
+  const target = stripped || raw;
+  const lowerTarget = target.toLowerCase();
+  if (lowerTarget === '+1' || lowerTarget === '+2') return target;
+  return `Class ${target}`;
 }
 
 export function normalizeDivisionStr(div) {
-  const raw = (div || 'None').toString().trim();
-  if (!raw || raw.toLowerCase() === 'none') return 'None';
-  return raw.toUpperCase();
+  const raw = (div || '').toString().replace(/\s+/g, ' ').trim();
+  if (!raw) return 'None';
+  const stripped = raw.replace(/^(?:division|div)[\s.\-:]*/i, '').trim();
+  if (!stripped || ['none', 'nil', 'n/a', '-'].includes(stripped.toLowerCase())) return 'None';
+  return stripped.toUpperCase();
 }
 
 export function isSameClassAndDivision(c1, d1, c2, d2) {
   const nc1 = normalizeClassStr(c1).toLowerCase();
   const nc2 = normalizeClassStr(c2).toLowerCase();
+  if (!nc1 || !nc2) return false;
   const nd1 = normalizeDivisionStr(d1).toLowerCase();
   const nd2 = normalizeDivisionStr(d2).toLowerCase();
   return nc1 === nc2 && nd1 === nd2;

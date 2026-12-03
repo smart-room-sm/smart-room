@@ -11,7 +11,12 @@ import {
   getDocs,
   writeBatch
 } from '../lib/firebase';
-import { computeDailyIbadahMetrics } from '../utils/analytics';
+import {
+  computeDailyIbadahMetrics,
+  isSameClassAndDivision,
+  normalizeClassStr,
+  normalizeDivisionStr
+} from '../utils/analytics';
 import {
   removeSavedSession,
   migrateLocalSessionMadrasaCode,
@@ -480,27 +485,28 @@ export function DataProvider({ children }) {
   // 3. Students
   const registerStudent = async (data) => {
     try {
-      const dataClassNum = (data.class_name || '').replace(/^Class\s*/i, '').trim().toLowerCase();
-      const sDiv = (data.division || 'None').trim().toLowerCase();
+      const normalizedMadrasa = (data.madrasa_code || '').trim().toUpperCase();
+      const normalizedClass = normalizeClassStr(data.class_name);
+      const normalizedDiv = normalizeDivisionStr(data.division);
 
-      // Find matching Usthad for this Madrasa, Class, and Division
+      // Find matching approved Usthad strictly assigned to this Madrasa, Class, and Division
       const assignedTeacher = teachers.find(t =>
-        t.madrasa_code === data.madrasa_code &&
+        (t.madrasa_code || '').trim().toUpperCase() === normalizedMadrasa &&
+        !isRecordRemoved(t) &&
         isRecordApproved(t) &&
-        t.classes?.some(c => {
-          const cNum = (c.class_name || '').replace(/^Class\s*/i, '').trim().toLowerCase();
-          const matchClass = cNum === dataClassNum || (c.class_name || '').trim().toLowerCase() === (data.class_name || '').trim().toLowerCase();
-          const cDiv = (c.division || 'None').trim().toLowerCase();
-          return matchClass && (sDiv === cDiv || (cDiv === 'none' && (sDiv === '' || sDiv === 'none')));
-        })
-      ) || (data.usthad_id ? teachers.find(t => t.id === data.usthad_id) : null);
+        t.classes?.some(c => isSameClassAndDivision(c.class_name, c.division, normalizedClass, normalizedDiv))
+      ) || null;
 
       const isAutoApprove = !!data.autoApprove;
       const { autoApprove: _ignoredAuto, ...cleanData } = data;
       const studentData = {
         ...cleanData,
+        madrasa_code: normalizedMadrasa,
+        class_name: normalizedClass || cleanData.class_name,
+        division: normalizedDiv,
         roll_number: Number(data.roll_number) || 1,
-        usthad_id: assignedTeacher ? assignedTeacher.id : (data.usthad_id || null),
+        usthad_id: assignedTeacher ? assignedTeacher.id : null,
+        usthad_name: assignedTeacher ? assignedTeacher.name : (cleanData.usthad_name || null),
         approvalStatus: isAutoApprove ? 'Approved' : 'Pending Usthad Approval',
         status: isAutoApprove ? 'approved' : 'pending',
         approved: isAutoApprove,
