@@ -82,19 +82,25 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   const [selectedClassIndex, setSelectedClassIndex] = useState(0);
   const [classDropdownOpen, setClassDropdownOpen] = useState(false);
   const classDropdownRef = useRef(null);
+  const [attClassDropdownOpen, setAttClassDropdownOpen] = useState(false);
+  const attClassDropdownRef = useRef(null);
   const activeClass = hasAssignedClasses ? (assignedClasses[selectedClassIndex] || assignedClasses[0]) : null;
 
-  // Close custom class dropdown on outside click or Escape key
+  // Close custom class dropdowns on outside click or Escape key
   useEffect(() => {
-    if (!classDropdownOpen) return;
+    if (!classDropdownOpen && !attClassDropdownOpen) return;
     const handlePointerDown = (e) => {
-      if (classDropdownRef.current && !classDropdownRef.current.contains(e.target)) {
+      if (classDropdownOpen && classDropdownRef.current && !classDropdownRef.current.contains(e.target)) {
         setClassDropdownOpen(false);
+      }
+      if (attClassDropdownOpen && attClassDropdownRef.current && !attClassDropdownRef.current.contains(e.target)) {
+        setAttClassDropdownOpen(false);
       }
     };
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setClassDropdownOpen(false);
+        setAttClassDropdownOpen(false);
       }
     };
     document.addEventListener('pointerdown', handlePointerDown);
@@ -103,7 +109,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [classDropdownOpen]);
+  }, [classDropdownOpen, attClassDropdownOpen]);
 
   // Main navigation sections & Menu notification seen-state
   const [activeSection, setActiveSectionState] = useState('home'); // 'home' | 'roster' | 'attendance' | 'ibadah' | 'homework' | 'leaves' | 'diary' | 'exams' | 'ranking' | 'fees' | 'checkin'
@@ -131,6 +137,8 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   const [locallyHandledStudentIds, setLocallyHandledStudentIds] = useState([]);
   const setActiveSection = (sectionId) => {
     setShowMenuDrawer(false);
+    setClassDropdownOpen(false);
+    setAttClassDropdownOpen(false);
     if (sectionId !== 'attendance' && attProxyClassKey !== null) {
       setAttProxyClassKey(null);
     }
@@ -1490,41 +1498,119 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="Attendance Class Selector"
-                  value={isSubstituteMode ? `other:${selectedOtherClass.key}` : `mine:${selectedClassIndex}`}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val.startsWith('mine:')) {
-                      setAttProxyClassKey(null);
-                      setSelectedClassIndex(Number(val.slice(5)));
-                    } else if (val.startsWith('other:')) {
-                      setAttProxyClassKey(val.slice(6));
-                    }
-                  }}
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold outline-none cursor-pointer ${
-                    isSubstituteMode
-                      ? 'border-amber-300 bg-amber-50 text-amber-950 focus:ring-2 focus:ring-amber-400'
-                      : 'border-emerald-200 bg-[#F2F8F4] text-[#064E3B] focus:ring-2 focus:ring-[#10B981]'
-                  }`}
-                >
-                  <optgroup label="My Classes">
-                    {myAttendanceClasses.map(cls => (
-                      <option key={cls.key} value={`mine:${cls.idx}`}>
-                        {cls.full_label}
-                      </option>
-                    ))}
-                  </optgroup>
-                  {otherAttendanceClasses.length > 0 && (
-                    <optgroup label="Other Madrasa Classes (Attendance Only)">
-                      {otherAttendanceClasses.map(cls => (
-                        <option key={cls.key} value={`other:${cls.key}`}>
-                          {cls.full_label}{cls.usthads.length > 0 ? ` (${cls.usthads.join(', ')})` : ''}
-                        </option>
-                      ))}
-                    </optgroup>
+                <div ref={attClassDropdownRef} className="relative z-40">
+                  <button
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={attClassDropdownOpen}
+                    aria-label="Attendance Class Selector"
+                    onClick={() => setAttClassDropdownOpen(prev => !prev)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#071326] text-[11px] sm:text-xs font-black shadow-md shadow-emerald-950/30 ring-1 ring-[#22C55E]/60 transition cursor-pointer whitespace-nowrap"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 shrink-0 text-[#071326]" />
+                    <span>
+                      {attActiveClass
+                        ? formatClassDivisionLabel(attActiveClass.class_name, attActiveClass.division)
+                        : 'Select Class'}
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 shrink-0 text-[#071326] transition-transform duration-150 ${
+                        attClassDropdownOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {attClassDropdownOpen && (
+                    <div
+                      role="listbox"
+                      aria-label="Attendance Classes List"
+                      className="absolute left-0 top-full mt-2 min-w-[210px] sm:min-w-[228px] max-w-[calc(100vw-2rem)] rounded-2xl bg-[#071326] border border-emerald-500/35 shadow-2xl shadow-black/50 p-1.5 z-50 ring-1 ring-white/10"
+                    >
+                      <div className="max-h-[168px] overflow-y-auto space-y-0.5 pr-0.5">
+                        {myAttendanceClasses.length > 0 && (
+                          <>
+                            <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300/75 border-b border-white/10 mb-1">
+                              My Classes
+                            </div>
+                            {myAttendanceClasses.map(cls => {
+                              const isSelected = !isSubstituteMode && selectedClassIndex === cls.idx;
+                              return (
+                                <button
+                                  key={`mine:${cls.key}`}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => {
+                                    setAttProxyClassKey(null);
+                                    setSelectedClassIndex(cls.idx);
+                                    setAttClassDropdownOpen(false);
+                                  }}
+                                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer text-left ${
+                                    isSelected
+                                      ? 'bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/40'
+                                      : 'text-slate-100 hover:bg-white/10 hover:text-white border border-transparent'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <BookOpen
+                                      className={`w-3.5 h-3.5 shrink-0 ${
+                                        isSelected ? 'text-[#22C55E]' : 'text-emerald-400/70'
+                                      }`}
+                                    />
+                                    <span className="truncate">{cls.full_label}</span>
+                                  </span>
+                                  {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-[#22C55E]" />}
+                                </button>
+                              );
+                            })}
+                          </>
+                        )}
+
+                        {otherAttendanceClasses.length > 0 && (
+                          <>
+                            <div className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300/75 border-b border-white/10 mb-1 ${myAttendanceClasses.length > 0 ? 'mt-1.5 pt-1.5 border-t border-white/10' : ''}`}>
+                              Other Classes
+                            </div>
+                            {otherAttendanceClasses.map(cls => {
+                              const isSelected = isSubstituteMode && selectedOtherClass?.key === cls.key;
+                              return (
+                                <button
+                                  key={`other:${cls.key}`}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => {
+                                    setAttProxyClassKey(cls.key);
+                                    setAttClassDropdownOpen(false);
+                                  }}
+                                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer text-left ${
+                                    isSelected
+                                      ? 'bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/40'
+                                      : 'text-slate-100 hover:bg-white/10 hover:text-white border border-transparent'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <BookOpen
+                                      className={`w-3.5 h-3.5 shrink-0 ${
+                                        isSelected ? 'text-[#22C55E]' : 'text-emerald-400/70'
+                                      }`}
+                                    />
+                                    <span className="truncate">{cls.full_label}</span>
+                                  </span>
+                                  {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-[#22C55E]" />}
+                                </button>
+                              );
+                            })}
+                          </>
+                        )}
+
+                        {myAttendanceClasses.length === 0 && otherAttendanceClasses.length === 0 && (
+                          <div className="px-3 py-2 text-xs text-slate-300">No classes available</div>
+                        )}
+                      </div>
+                    </div>
                   )}
-                </select>
+                </div>
                 <input
                   type="date"
                   value={attDate}
