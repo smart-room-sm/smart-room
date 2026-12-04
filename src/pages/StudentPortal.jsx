@@ -4,6 +4,7 @@ import Avatar from '../components/Avatar';
 import { upsertSavedSession, clearActiveUserSession, isRecordApproved, isRecordRemoved } from '../utils/sessions';
 import ImageCropperModal from '../components/ImageCropperModal';
 import MarkCardModal from '../components/MarkCardModal';
+import IbadahIcon from '../components/IbadahIcon';
 import {
   PRAYER_KEYS,
   PRAYER_LABELS,
@@ -18,7 +19,7 @@ import {
   computeLetterGrade
 } from '../utils/analytics';
 import {
-  GraduationCap, Calendar, Award, BookOpen, CheckCircle2,
+  GraduationCap, Calendar, BookOpen, CheckCircle2,
   Clock, Flame, Check, Plus, AlertCircle, ChevronRight, ChevronLeft,
   Home, User, Send, DollarSign, FileText, Trophy, Users,
   Bell, Sparkles, X, LogOut, Search, Save, Receipt, Printer, Menu, Camera
@@ -467,7 +468,7 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
 
   const allNavTabs = [
     { id: 'home', label: 'Home', icon: Home },
-    { id: 'ibadah', label: 'Ibadah', icon: Award },
+    { id: 'ibadah', label: 'Ibadah', icon: IbadahIcon },
     { id: 'attendance', label: 'Attendance', icon: CheckCircle2 },
     { id: 'homework', label: 'Homework', icon: BookOpen, badge: pendingHwCount },
     { id: 'fees', label: 'Fees', icon: DollarSign, badge: studentPendingDues > 0 ? '!' : 0 },
@@ -521,7 +522,7 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
 
   const bottomNavItems = [
     { id: 'home', label: 'Home', icon: Home },
-    { id: 'ibadah', label: 'Ibadah', icon: Award },
+    { id: 'ibadah', label: 'Ibadah', icon: IbadahIcon },
     { id: 'homework', label: 'Homework', icon: BookOpen, badge: pendingHwCount > 0 ? pendingHwCount : 0 },
     { id: 'ranking', label: 'Ranking', icon: Trophy },
     { id: 'menu', label: 'Menu', icon: Menu }
@@ -865,7 +866,10 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
           <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-black text-slate-900">Daily Ibadah Tracker</h2>
+                <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
+                  <IbadahIcon className="w-5 h-5 text-[#064E3B] shrink-0" />
+                  <span>Daily Ibadah Tracker</span>
+                </h2>
                 <p className="text-xs text-slate-500">
                   Mark your 5 daily prayers, Quran pages, Swalath, and Islamic reading, then tap Save.
                 </p>

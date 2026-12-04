@@ -13,6 +13,7 @@ import ImageCropperModal from '../components/ImageCropperModal';
 import MarkCardModal from '../components/MarkCardModal';
 import RankPosterModal from '../components/RankPosterModal';
 import ConfirmRemoveModal from '../components/ConfirmRemoveModal';
+import IbadahIcon from '../components/IbadahIcon';
 import {
   PRAYER_KEYS,
   PRAYER_LABELS,
@@ -29,7 +30,7 @@ import {
 } from '../utils/analytics';
 import {
   UserCheck, Users, CheckCircle2, XCircle, Clock,
-  Calendar, BookOpen, Award, Check, Plus, Eye,
+  Calendar, BookOpen, Check, Plus, Eye,
   ArrowLeft, Home, LogOut, AlertCircle, Trash2,
   DollarSign, Receipt, FileText, Trophy, Sparkles,
   ChevronRight, ChevronDown, Printer, Download, Save, X, Send,
@@ -1158,7 +1159,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     { id: 'home', label: 'Home', icon: Home },
     { id: 'homework', label: 'Homework', icon: BookOpen, badge: unseenHomeworkCount },
     { id: 'attendance', label: 'Attendance', icon: CheckCircle2 },
-    { id: 'ibadah', label: 'Ibadah', icon: Award },
+    { id: 'ibadah', label: 'Ibadah', icon: IbadahIcon },
     { id: 'menu', label: 'Menu', icon: Menu, badge: menuBadgeCount }
   ];
 
@@ -1901,7 +1902,10 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
           <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE6] shadow-sm space-y-5">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-black text-slate-900">Ibadah Tracker & Report Generator</h2>
+                <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
+                  <IbadahIcon className="w-5 h-5 text-[#064E3B] shrink-0" />
+                  <span>Ibadah Tracker & Report Generator</span>
+                </h2>
                 <p className="text-xs text-slate-500">
                   {ibadahRange.startDate} to {ibadahRange.endDate} ({periodIbadahRecords.length} logged records)
                 </p>

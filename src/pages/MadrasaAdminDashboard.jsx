@@ -11,6 +11,7 @@ import {
 import Avatar from '../components/Avatar';
 import ImageCropperModal from '../components/ImageCropperModal';
 import ConfirmRemoveModal from '../components/ConfirmRemoveModal';
+import IbadahIcon from '../components/IbadahIcon';
 import { AdminCheckInView, AdminAttendanceView } from '../components/admin/AdminCheckInAndAttendanceViews';
 import {
   AdminExamsView,
@@ -24,7 +25,7 @@ import {
   ExternalLink, UserCheck, Clock, BookOpen, Award, Bell, Settings,
   Calendar, DollarSign, BarChart3, ChevronRight, ArrowLeft, Filter,
   Phone, UserPlus, Check, Eye, Trash2, Home, Sparkles, CreditCard,
-  FileText, ShieldCheck, Heart, Plus, Search, Receipt, LogOut,
+  FileText, ShieldCheck, Plus, Search, Receipt, LogOut,
   MessageCircle, Download, Printer, Camera
 } from 'lucide-react';
 
@@ -510,7 +511,7 @@ export default function MadrasaAdminDashboard({ madrasa, onNavigate }) {
       id: 'ibadah',
       title: 'Ibadah & Daily Habits',
       desc: 'Daily prayer tracker, Quran recitation & Adab monitoring',
-      icon: Heart,
+      icon: IbadahIcon,
       badge: 'Spiritual',
       accent: 'rose'
     }
