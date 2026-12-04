@@ -5,6 +5,14 @@ import { upsertSavedSession, clearActiveUserSession, isRecordApproved, isRecordR
 import ImageCropperModal from '../components/ImageCropperModal';
 import MarkCardModal from '../components/MarkCardModal';
 import IbadahIcon from '../components/IbadahIcon';
+import TopRankingsCarousel from '../components/TopRankingsCarousel';
+import {
+  resolveMadrasaCoordinates,
+  calculateKeralaPrayerTimes,
+  fetchCachedKeralaPrayerTimes,
+  evaluateWaqtAvailability,
+  formatLocalYMD
+} from '../utils/prayerTimes';
 import {
   PRAYER_KEYS,
   PRAYER_LABELS,
@@ -15,6 +23,7 @@ import {
   getPrayerStatus,
   computeDailyIbadahMetrics,
   computeClassRankings,
+  computeMadrasaRankings,
   computeStudentStreak,
   computeLetterGrade
 } from '../utils/analytics';
@@ -22,7 +31,7 @@ import {
   GraduationCap, Calendar, BookOpen, CheckCircle2,
   Clock, Flame, Check, Plus, AlertCircle, ChevronRight, ChevronLeft,
   Home, User, Send, DollarSign, FileText, Trophy, Users,
-  Bell, Sparkles, X, LogOut, Search, Save, Receipt, Printer, Menu, Camera
+  Bell, Sparkles, X, LogOut, Search, Save, Receipt, Printer, Menu, Camera, Lock
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -165,13 +174,42 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
     isSameClassAndDivision(s.class_name, s.division, student?.class_name, student?.division)
   );
 
-  // Today helper
-  const todayStr = new Date().toISOString().split('T')[0];
+  // Live local clock & date-based Prayer / Waqt schedule
+  const [liveNow, setLiveNow] = useState(() => new Date());
+  useEffect(() => {
+    const clockInterval = setInterval(() => {
+      setLiveNow(new Date());
+    }, 15000);
+    return () => clearInterval(clockInterval);
+  }, []);
+
+  const todayStr = formatLocalYMD(liveNow);
 
   // ==========================
-  // 1. IBADAH TRACKER STATE
+  // 1. IBADAH TRACKER STATE & WAQT LOCKING
   // ==========================
   const [ibadahDate, setIbadahDate] = useState(todayStr);
+  const madrasaDistrictKey = `${madrasa?.district || ''}|${madrasa?.place || ''}|${madrasa?.name || ''}`;
+  const [prayerSchedule, setPrayerSchedule] = useState(() =>
+    calculateKeralaPrayerTimes(todayStr, resolveMadrasaCoordinates(madrasa))
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const coords = resolveMadrasaCoordinates(madrasa);
+    setPrayerSchedule(calculateKeralaPrayerTimes(ibadahDate, coords));
+    fetchCachedKeralaPrayerTimes(ibadahDate, madrasa).then((resolved) => {
+      if (!cancelled && resolved) {
+        setPrayerSchedule(resolved);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ibadahDate, madrasaDistrictKey]);
+
+  const waqtAvailability = evaluateWaqtAvailability(ibadahDate, prayerSchedule, liveNow);
+
   const existingIbadahForDate = ibadahRecords.find(
     ib => ib.student_id === studentId && ib.date === ibadahDate
   );
@@ -224,8 +262,14 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
   const handleSaveIbadah = async () => {
     if (!student) return;
     setSavingIbadah(true);
+    // Defense-in-depth: never save a prayer status for an upcoming locked waqt
+    const sanitizedPrayers = {};
+    PRAYER_KEYS.forEach((key) => {
+      sanitizedPrayers[key] = waqtAvailability[key]?.isUnlocked ? ibadahDraft[key] : 'Missed';
+    });
     const res = await recordIbadah({
       ...ibadahDraft,
+      ...sanitizedPrayers,
       student_id: student.id,
       madrasa_code: effectiveMadrasaCode,
       class_name: student.class_name,
@@ -414,7 +458,13 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
   const [rankingPeriod, setRankingPeriod] = useState('last_7_days'); // 'last_7_days' | 'this_month' | 'last_month'
   const [rankingType, setRankingType] = useState('overall'); // 'overall' | 'ibadah'
 
-  // Live 7-day class Ibadah leaderboard for Home dashboard
+  // Live Class Total Top 3 & Madrasa Total Top 3 for Home Showcase
+  const madrasaApprovedStudents = students.filter(s =>
+    s.madrasa_code === effectiveMadrasaCode &&
+    !isRecordRemoved(s) &&
+    isRecordApproved(s)
+  );
+
   const homeRankings = computeClassRankings({
     students: classmates,
     ibadahRecords,
@@ -424,7 +474,17 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
     madrasaCode: effectiveMadrasaCode,
     className: student?.class_name,
     division: student?.division,
-    period: 'last_7_days'
+    period: 'all_time'
+  });
+
+  const madrasaHomeRankings = computeMadrasaRankings({
+    students: madrasaApprovedStudents,
+    ibadahRecords,
+    attendance,
+    homework,
+    exams,
+    madrasaCode: effectiveMadrasaCode,
+    period: 'all_time'
   });
 
   // Period-filtered ranking for Ranking view
@@ -440,7 +500,10 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
     period: rankingPeriod
   });
 
-  const myIbadahRankEntry = homeRankings.ibadahLeaderboard.find(e => e.student.id === studentId);
+  const classTop3 = homeRankings.totalLeaderboard.slice(0, 3);
+  const madrasaTop3 = madrasaHomeRankings.totalLeaderboard.slice(0, 3);
+  const myIbadahRankEntry = homeRankings.totalLeaderboard.find(e => e.student.id === studentId);
+  const myMadrasaRankEntry = madrasaHomeRankings.totalLeaderboard.find(e => e.student.id === studentId);
 
   if (!student) {
     return (
@@ -701,107 +764,18 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
             ============================= */}
         {activeTab === 'home' && (
           <div className="space-y-5">
-            {/* Live Scrolling Class Ibadah Leaderboard */}
-            <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E2ECE6] shadow-sm">
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <Trophy className="w-4 h-4 text-amber-500" />
-                    <h2 className="font-black text-slate-900 text-sm sm:text-base">
-                      Live Class Ibadah Leaderboard (Last 7 Days)
-                    </h2>
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    {formatClassDivisionLabel(student.class_name, student.division)} • Updated live from Firestore
-                  </p>
-                </div>
-                <button
-                  onClick={() => setActiveTab('ranking')}
-                  className="text-xs font-bold text-[#064E3B] hover:underline flex items-center gap-0.5 cursor-pointer"
-                >
-                  <span>Full Rankings</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {homeRankings.ibadahLeaderboard.length === 0 ? (
-                <p className="text-xs text-slate-400 py-4 text-center">
-                  No students enrolled in this class yet.
-                </p>
-              ) : (
-                <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
-                  {homeRankings.ibadahLeaderboard.map((entry) => {
-                    const isMe = entry.student.id === studentId;
-                    return (
-                      <div
-                        key={entry.student.id}
-                        className={`snap-start shrink-0 w-60 p-3.5 rounded-2xl border transition ${
-                          isMe
-                            ? 'bg-gradient-to-br from-[#064E3B] to-[#042F24] text-white border-emerald-600 shadow-md'
-                            : 'bg-[#F2F8F4] text-slate-900 border-[#E2ECE6]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 mb-2.5">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Avatar
-                              src={entry.student.photo_url}
-                              name={entry.student.name}
-                              sizeClass="w-9 h-9"
-                              textClass="text-xs"
-                              bgClass={isMe ? 'bg-[#22C55E] text-[#071326]' : 'bg-[#064E3B] text-[#22C55E]'}
-                            />
-                            <div className="min-w-0">
-                              <div className="font-extrabold text-xs truncate">
-                                {entry.student.name} {isMe ? '(You)' : ''}
-                              </div>
-                              <div className={`text-[10px] ${isMe ? 'text-emerald-200' : 'text-slate-500'}`}>
-                                Roll #{entry.student.roll_number}
-                              </div>
-                            </div>
-                          </div>
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
-                            entry.rank === 1
-                              ? 'bg-amber-400 text-slate-950'
-                              : isMe
-                                ? 'bg-white/20 text-white'
-                                : 'bg-white text-[#064E3B] border border-emerald-200'
-                          }`}>
-                            #{entry.rank}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-1.5 text-center text-[10px]">
-                          <div className={`p-1.5 rounded-xl ${isMe ? 'bg-white/10' : 'bg-white'}`}>
-                            <div className={isMe ? 'text-emerald-200' : 'text-slate-400'}>Score</div>
-                            <div className="font-black text-xs">{entry.ibadahScore}</div>
-                          </div>
-                          <div className={`p-1.5 rounded-xl ${isMe ? 'bg-white/10' : 'bg-white'}`}>
-                            <div className={isMe ? 'text-emerald-200' : 'text-slate-400'}>Prayers</div>
-                            <div className="font-black text-xs">{entry.prayersCount}</div>
-                          </div>
-                          <div className={`p-1.5 rounded-xl ${isMe ? 'bg-white/10' : 'bg-white'}`}>
-                            <div className={isMe ? 'text-emerald-200' : 'text-slate-400'}>Quran</div>
-                            <div className="font-black text-xs">{entry.quranPages}p</div>
-                          </div>
-                          <div className={`p-1.5 rounded-xl ${isMe ? 'bg-white/10' : 'bg-white'}`}>
-                            <div className={isMe ? 'text-emerald-200' : 'text-slate-400'}>Streak</div>
-                            <div className="font-black text-xs">{entry.streak}d</div>
-                          </div>
-                          <div className={`p-1.5 rounded-xl ${isMe ? 'bg-white/10' : 'bg-white'}`}>
-                            <div className={isMe ? 'text-emerald-200' : 'text-slate-400'}>Consist.</div>
-                            <div className="font-black text-xs">{entry.consistency}%</div>
-                          </div>
-                          <div className={`p-1.5 rounded-xl ${isMe ? 'bg-white/10' : 'bg-white'}`}>
-                            <div className={isMe ? 'text-emerald-200' : 'text-slate-400'}>Swalath</div>
-                            <div className="font-black text-xs">{entry.swalathCount}</div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            {/* Alternating Class Top 3 <-> Madrasa Top 3 Total Scoring Showcase */}
+            <TopRankingsCarousel
+              classTop3={classTop3}
+              madrasaTop3={madrasaTop3}
+              classLabel={formatClassDivisionLabel(student.class_name, student.division)}
+              madrasaLabel={madrasa?.name || effectiveMadrasaCode}
+              myClassRank={myIbadahRankEntry?.rank || null}
+              myMadrasaRank={myMadrasaRankEntry?.rank || null}
+              highlightStudentId={studentId}
+              onViewFullRankings={() => setActiveTab('ranking')}
+              isActiveView={activeTab === 'home'}
+            />
 
             {/* 4 Real-Time Summary Cards */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -888,36 +862,73 @@ export default function StudentPortal({ madrasaCode, studentId, onNavigate }) {
               </div>
             </div>
 
-            {/* 5 Daily Prayers with Statuses */}
+            {/* Live Kerala Prayer / Waqt Schedule Bar */}
+            <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-50/80 border border-emerald-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-1.5 font-bold text-emerald-950">
+                <Clock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <span>Waqt Schedule: {prayerSchedule?.locationName || 'Malappuram, Kerala'}</span>
+              </div>
+              <span className="text-emerald-800 font-semibold">
+                Each waqt unlocks automatically once its prayer time arrives
+              </span>
+            </div>
+
+            {/* 5 Daily Prayers with Live Waqt Time Unlocking */}
             <div className="space-y-2.5">
               {PRAYER_KEYS.map(prayerKey => {
                 const currentStatus = ibadahDraft[prayerKey];
+                const waqt = waqtAvailability[prayerKey] || { isUnlocked: true, time12: '' };
+                const isUnlocked = waqt.isUnlocked;
+
                 return (
                   <div
                     key={prayerKey}
-                    className="p-3 sm:p-3.5 rounded-2xl bg-[#F2F8F4] border border-[#E2ECE6] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                    className={`p-3 sm:p-3.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition ${
+                      isUnlocked
+                        ? 'bg-[#F2F8F4] border-[#E2ECE6]'
+                        : 'bg-slate-50 border-slate-200/90 opacity-85'
+                    }`}
                   >
-                    <div className="flex items-center justify-between sm:justify-start gap-2">
+                    <div className="flex items-center justify-between sm:justify-start gap-2 flex-wrap">
                       <span className="font-extrabold text-slate-900 text-sm w-20">
                         {PRAYER_LABELS[prayerKey]}
                       </span>
-                      <span className="text-[11px] font-bold text-emerald-800 bg-white px-2 py-0.5 rounded-lg border border-emerald-200">
-                        {PRAYER_STATUS_OPTIONS.find(o => o.value === currentStatus)?.points || 0} pts
-                      </span>
+                      {waqt.time12 && (
+                        <span className="text-[11px] font-mono font-bold text-slate-600 bg-white px-2 py-0.5 rounded-lg border border-slate-200">
+                          {waqt.time12}
+                        </span>
+                      )}
+                      {isUnlocked ? (
+                        <span className="text-[11px] font-bold text-emerald-800 bg-white px-2 py-0.5 rounded-lg border border-emerald-200">
+                          {PRAYER_STATUS_OPTIONS.find(o => o.value === currentStatus)?.points || 0} pts
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-lg border border-amber-200">
+                          <Lock className="w-3 h-3 shrink-0" />
+                          <span>Not time yet • സമയമായിട്ടില്ല</span>
+                        </span>
+                      )}
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-1.5 items-center">
                       {PRAYER_STATUS_OPTIONS.map(opt => {
-                        const selected = currentStatus === opt.value;
+                        const selected = isUnlocked && currentStatus === opt.value;
                         return (
                           <button
                             key={opt.value}
                             type="button"
-                            onClick={() => setIbadahDraft(prev => ({ ...prev, [prayerKey]: opt.value }))}
-                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
-                              selected
-                                ? opt.badgeClass + ' shadow-xs'
-                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                            disabled={!isUnlocked}
+                            title={!isUnlocked ? `Not time yet (${waqt.time12})` : opt.label}
+                            onClick={() => {
+                              if (!isUnlocked) return;
+                              setIbadahDraft(prev => ({ ...prev, [prayerKey]: opt.value }));
+                            }}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                              !isUnlocked
+                                ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
+                                : selected
+                                  ? opt.badgeClass + ' shadow-xs cursor-pointer'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 cursor-pointer'
                             }`}
                           >
                             {opt.label}

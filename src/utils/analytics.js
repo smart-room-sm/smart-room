@@ -149,6 +149,10 @@ export function getPeriodDateRange(period, customStart = '', customEnd = '', ref
 
   const today = toYMD(now);
 
+  if (period === 'all_time') {
+    return { startDate: '1970-01-01', endDate: '9999-12-31', expectedDays: null };
+  }
+
   if (period === 'daily') {
     const target = referenceDate || today;
     return { startDate: target, endDate: target, expectedDays: 1 };
@@ -218,17 +222,16 @@ export function computeStudentStreak(studentIbadahRecords) {
 }
 
 /**
- * Compute class Ibadah Leaderboard and Overall Best Student Ranking strictly from live Firestore collections.
+ * Shared scoring calculation for a list of students in a given date window.
+ * Supports either single-class filtering or madrasa-wide per-student class matching.
  */
-export function computeClassRankings({
+function buildLeaderboardEntries({
   students = [],
   ibadahRecords = [],
   attendance = [],
   homework = [],
   exams = [],
   madrasaCode,
-  className,
-  division,
   period = 'last_7_days',
   customStart = '',
   customEnd = '',
@@ -237,24 +240,29 @@ export function computeClassRankings({
   const { startDate, endDate, expectedDays } = getPeriodDateRange(period, customStart, customEnd, referenceDate);
 
   const inRange = (dateStr) => {
+    if (period === 'all_time') return true;
     if (!dateStr) return false;
     return dateStr >= startDate && dateStr <= endDate;
   };
 
-  // Filter class homework & exams in range (or all if homework/exams don't restrict cleanly? Filter by created/date if inRange, else fallback)
-  const classHomework = homework.filter(hw =>
-    hw.madrasa_code === madrasaCode &&
-    isSameClassAndDivision(hw.class_name, hw.division || division, className, division)
+  const normMadrasa = (madrasaCode || '').trim().toUpperCase();
+  const madrasaHomework = homework.filter(
+    hw => (hw.madrasa_code || '').trim().toUpperCase() === normMadrasa
   );
-
-  const publishedExams = exams.filter(ex =>
-    ex.madrasa_code === madrasaCode &&
+  const madrasaPublishedExams = exams.filter(ex =>
+    (ex.madrasa_code || '').trim().toUpperCase() === normMadrasa &&
     ex.published !== false &&
-    isSameClassAndDivision(ex.class_name, ex.division || division, className, division) &&
-    (!ex.date || inRange(ex.date) || period === 'last_7_days') // include term exams or period exams cleanly
+    (!ex.date || inRange(ex.date) || period === 'last_7_days' || period === 'all_time')
   );
 
   const studentStats = students.map(st => {
+    const classHomework = madrasaHomework.filter(hw =>
+      isSameClassAndDivision(hw.class_name, hw.division || st.division, st.class_name, st.division)
+    );
+    const publishedExams = madrasaPublishedExams.filter(ex =>
+      isSameClassAndDivision(ex.class_name, ex.division || st.division, st.class_name, st.division)
+    );
+
     const allStudentIbadah = ibadahRecords.filter(ib => ib.student_id === st.id);
     const periodIbadah = allStudentIbadah.filter(ib => inRange(ib.date));
 
@@ -263,7 +271,7 @@ export function computeClassRankings({
     let totalQuranPages = 0;
     let totalSwalath = 0;
     let totalBookReading = 0;
-    let loggedDaysSet = new Set();
+    const loggedDaysSet = new Set();
 
     periodIbadah.forEach(rec => {
       const m = computeDailyIbadahMetrics(rec);
@@ -275,30 +283,40 @@ export function computeClassRankings({
       if (m.score > 0 && rec.date) loggedDaysSet.add(rec.date);
     });
 
+    const periodAtt = attendance.filter(a => a.student_id === st.id && inRange(a.date));
+    const effectiveDays = expectedDays || Math.max(1, loggedDaysSet.size, periodAtt.length, 7);
+
     const streak = computeStudentStreak(allStudentIbadah);
-    const consistency = expectedDays > 0
-      ? Math.min(100, Math.round((loggedDaysSet.size / expectedDays) * 100))
+    const consistency = effectiveDays > 0
+      ? Math.min(100, Math.round((loggedDaysSet.size / effectiveDays) * 100))
       : 0;
 
-    // Attendance % in period
-    const periodAtt = attendance.filter(a => a.student_id === st.id && inRange(a.date));
-    const presentLikeCount = periodAtt.filter(a => a.status === 'Present' || a.status === 'Late').length;
+    // Attendance % and points in period
+    const presentCount = periodAtt.filter(a => a.status === 'Present').length;
+    const lateCount = periodAtt.filter(a => a.status === 'Late').length;
+    const presentLikeCount = presentCount + lateCount;
     const attendancePct = periodAtt.length > 0
       ? Math.round((presentLikeCount / periodAtt.length) * 100)
       : null;
+    const attendancePoints = presentCount * 10 + lateCount * 5;
 
-    // Homework completion %
-    let hwTotal = classHomework.length;
+    // Homework completion % and points
+    const hwTotal = classHomework.length;
     let hwDone = 0;
+    let homeworkPoints = 0;
     classHomework.forEach(hw => {
       const subStatus = hw.submissions?.[st.id]?.status;
-      if (subStatus === 'Submitted' || subStatus === 'Checked') {
+      if (subStatus === 'Checked') {
         hwDone++;
+        homeworkPoints += 10;
+      } else if (subStatus === 'Submitted') {
+        hwDone++;
+        homeworkPoints += 5;
       }
     });
     const homeworkPct = hwTotal > 0 ? Math.round((hwDone / hwTotal) * 100) : null;
 
-    // Exam average %
+    // Exam average % and points
     let examObtained = 0;
     let examMax = 0;
     publishedExams.forEach(ex => {
@@ -309,18 +327,19 @@ export function computeClassRankings({
       }
     });
     const examPct = examMax > 0 ? Math.round((examObtained / examMax) * 100) : null;
+    const examPoints = examPct !== null ? examPct : 0;
 
-    // Ibadah normalized % (avg daily score relative to 100)
     const avgDailyIbadah = periodIbadah.length > 0
-      ? Math.min(100, Math.round(totalIbadahScore / expectedDays))
+      ? Math.min(100, Math.round(totalIbadahScore / effectiveDays))
       : 0;
 
-    // Overall Composite Score (uses weighted average of available real components!)
     const components = [];
     if (attendancePct !== null) components.push({ weight: 0.30, val: attendancePct });
     if (homeworkPct !== null) components.push({ weight: 0.25, val: homeworkPct });
     if (examPct !== null) components.push({ weight: 0.25, val: examPct });
-    if (periodIbadah.length > 0) components.push({ weight: 0.20, val: Math.min(100, Math.round((totalIbadahScore / (expectedDays * 80)) * 100)) });
+    if (periodIbadah.length > 0) {
+      components.push({ weight: 0.20, val: Math.min(100, Math.round((totalIbadahScore / (effectiveDays * 80)) * 100)) });
+    }
 
     let overallScore = 0;
     if (components.length > 0) {
@@ -330,9 +349,13 @@ export function computeClassRankings({
       );
     }
 
+    // Combined cumulative total score across Ibadah, Attendance, Homework, and Exams
+    const totalScore = totalIbadahScore + attendancePoints + homeworkPoints + examPoints;
+
     return {
       student: st,
       ibadahScore: totalIbadahScore,
+      totalScore,
       prayersCount: totalPrayers,
       quranPages: totalQuranPages,
       swalathCount: totalSwalath,
@@ -369,13 +392,92 @@ export function computeClassRankings({
     )
     .map((entry, idx) => ({ ...entry, rank: idx + 1 }));
 
+  const totalLeaderboard = [...studentStats]
+    .sort((a, b) =>
+      b.totalScore - a.totalScore ||
+      b.overallScore - a.overallScore ||
+      b.ibadahScore - a.ibadahScore ||
+      b.streak - a.streak ||
+      (Number(a.student.roll_number) || 0) - (Number(b.student.roll_number) || 0)
+    )
+    .map((entry, idx) => ({ ...entry, rank: idx + 1 }));
+
   return {
     startDate,
     endDate,
     expectedDays,
     ibadahLeaderboard,
-    overallLeaderboard
+    overallLeaderboard,
+    totalLeaderboard
   };
+}
+
+/**
+ * Compute class Ibadah Leaderboard and Overall Best Student Ranking strictly from live Firestore collections.
+ */
+export function computeClassRankings({
+  students = [],
+  ibadahRecords = [],
+  attendance = [],
+  homework = [],
+  exams = [],
+  madrasaCode,
+  className,
+  division,
+  period = 'last_7_days',
+  customStart = '',
+  customEnd = '',
+  referenceDate = null
+}) {
+  const scopedStudents = className
+    ? students.filter(st => isSameClassAndDivision(st.class_name, st.division, className, division))
+    : students;
+
+  return buildLeaderboardEntries({
+    students: scopedStudents,
+    ibadahRecords,
+    attendance,
+    homework,
+    exams,
+    madrasaCode,
+    period,
+    customStart,
+    customEnd,
+    referenceDate
+  });
+}
+
+/**
+ * Compute Madrasa-wide total scoring leaderboard across all active classes in a madrasa.
+ */
+export function computeMadrasaRankings({
+  students = [],
+  ibadahRecords = [],
+  attendance = [],
+  homework = [],
+  exams = [],
+  madrasaCode,
+  period = 'all_time',
+  customStart = '',
+  customEnd = '',
+  referenceDate = null
+}) {
+  const normMadrasa = (madrasaCode || '').trim().toUpperCase();
+  const scopedStudents = students.filter(
+    st => (st.madrasa_code || '').trim().toUpperCase() === normMadrasa
+  );
+  return buildLeaderboardEntries({
+    students: scopedStudents,
+    ibadahRecords,
+    attendance,
+    homework,
+    exams,
+    madrasaCode,
+    period,
+    customStart,
+    customEnd,
+    referenceDate
+  });
 }
 
 export function computeLetterGrade(pct) {

@@ -14,6 +14,7 @@ import MarkCardModal from '../components/MarkCardModal';
 import RankPosterModal from '../components/RankPosterModal';
 import ConfirmRemoveModal from '../components/ConfirmRemoveModal';
 import IbadahIcon from '../components/IbadahIcon';
+import TopRankingsCarousel from '../components/TopRankingsCarousel';
 import {
   PRAYER_KEYS,
   PRAYER_LABELS,
@@ -26,6 +27,7 @@ import {
   computeDailyIbadahMetrics,
   getPeriodDateRange,
   computeClassRankings,
+  computeMadrasaRankings,
   computeLetterGrade
 } from '../utils/analytics';
 import {
@@ -1026,6 +1028,31 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     customEnd: rankingCustomEnd
   });
 
+  const homeClassTotalRankings = computeClassRankings({
+    students: sortedStudents,
+    ibadahRecords,
+    attendance,
+    homework,
+    exams,
+    madrasaCode,
+    className: activeClass?.class_name,
+    division: activeClass?.division,
+    period: 'all_time'
+  });
+
+  const homeMadrasaTotalRankings = computeMadrasaRankings({
+    students: madrasaApprovedStudents,
+    ibadahRecords,
+    attendance,
+    homework,
+    exams,
+    madrasaCode,
+    period: 'all_time'
+  });
+
+  const homeClassTop3 = homeClassTotalRankings.totalLeaderboard.slice(0, 3);
+  const homeMadrasaTop3 = homeMadrasaTotalRankings.totalLeaderboard.slice(0, 3);
+
   // =====================================
   // 9. CLASS FEES & QUICK MARKING
   // =====================================
@@ -1645,6 +1672,16 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                 <div className="text-[11px] text-slate-500">{classLeaves.length} total requests</div>
               </div>
             </div>
+
+            {/* Alternating Class Top 3 <-> Madrasa Top 3 Total Scoring Showcase */}
+            <TopRankingsCarousel
+              classTop3={homeClassTop3}
+              madrasaTop3={homeMadrasaTop3}
+              classLabel={activeClass ? formatClassDivisionLabel(activeClass.class_name, activeClass.division) : 'Selected Class'}
+              madrasaLabel={madrasa?.name || normalizedMadrasaCode}
+              onViewFullRankings={() => setActiveSection('ranking')}
+              isActiveView={activeSection === 'home'}
+            />
 
             {/* Today's Check-In Status Card */}
             <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E2ECE6] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
