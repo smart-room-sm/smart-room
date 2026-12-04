@@ -427,6 +427,105 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     await markAttendance(records);
   };
 
+  const [showAttendancePdfModal, setShowAttendancePdfModal] = useState(false);
+
+  const buildAttendanceExportData = () => {
+    const classNameNorm = attActiveClass ? normalizeClassStr(attActiveClass.class_name) : '';
+    const divisionNorm = attActiveClass ? normalizeDivisionStr(attActiveClass.division) : 'None';
+    const classLabel = attActiveClass
+      ? formatClassDivisionLabel(attActiveClass.class_name, attActiveClass.division)
+      : 'No Class Assigned';
+    const counts = {
+      Total: attStudents.length,
+      Present: 0,
+      Absent: 0,
+      Late: 0,
+      Excused: 0,
+      Leave: 0,
+      Sick: 0,
+      Unmarked: 0
+    };
+    const rows = attStudents.map(st => {
+      const draft = attDraft[st.id];
+      const existingRec = classAttendanceByStudent.get(st.id);
+      const status = draft?.status || existingRec?.status || 'Unmarked';
+      const isLate = !!(draft?.is_late ?? existingRec?.is_late) || status === 'Late';
+      const arrivalTime = isLate ? (draft?.arrival_time || existingRec?.arrival_time || '') : '';
+      const note = draft?.note ?? existingRec?.note ?? '';
+      if (Object.prototype.hasOwnProperty.call(counts, status)) {
+        counts[status] += 1;
+      } else {
+        counts.Unmarked += 1;
+      }
+      return {
+        id: st.id,
+        roll_number: st.roll_number ?? '',
+        name: st.name || '',
+        gender: st.gender || '',
+        status,
+        arrivalTime,
+        note
+      };
+    });
+    return { classNameNorm, divisionNorm, classLabel, counts, rows };
+  };
+
+  const handleDownloadAttendanceCsv = () => {
+    const { classNameNorm, divisionNorm, classLabel, rows } = buildAttendanceExportData();
+    const madrasaDisplayName = madrasa?.name || `Madrasa ${normalizedMadrasaCode}`;
+    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const headers = [
+      'Madrasa',
+      'Madrasa Code',
+      'Class',
+      'Division',
+      'Date',
+      'Roll #',
+      'Gender',
+      'Student Name',
+      'Attendance Status',
+      'Arrival Time',
+      'Note'
+    ];
+    const csvRows = rows.map(r =>
+      [
+        escapeCsv(madrasaDisplayName),
+        escapeCsv(normalizedMadrasaCode),
+        escapeCsv(classNameNorm),
+        escapeCsv(divisionNorm),
+        escapeCsv(attDate),
+        escapeCsv(r.roll_number),
+        escapeCsv(r.gender),
+        escapeCsv(r.name),
+        escapeCsv(r.status),
+        escapeCsv(r.arrivalTime),
+        escapeCsv(r.note)
+      ].join(',')
+    );
+    const csv = `\uFEFF${[headers.map(escapeCsv).join(','), ...csvRows].join('\n')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const codeSlug = (normalizedMadrasaCode || 'SMART_ROOM').replace(/[^A-Za-z0-9_-]+/g, '_');
+    const classSlug = classLabel.replace(/[^A-Za-z0-9_-]+/g, '_');
+    link.href = url;
+    link.download = `${codeSlug}_${classSlug}_Attendance_${attDate}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Attendance CSV downloaded (${classLabel} • ${attDate})!`);
+  };
+
+  const handlePrintAttendancePdf = () => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    document.body.classList.add('printing-attendance-report');
+    const cleanup = () => {
+      document.body.classList.remove('printing-attendance-report');
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.print();
+    setTimeout(cleanup, 1500);
+  };
+
   // =====================================
   // 3. IBADAH TRACKER & REPORT GENERATOR
   // =====================================
@@ -1631,6 +1730,22 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                 >
                   <Save className="w-3.5 h-3.5 text-[#22C55E]" />
                   <span>{savingAtt ? 'Saving...' : 'Save Attendance'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadAttendanceCsv}
+                  className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border border-emerald-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>Download</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAttendancePdfModal(true)}
+                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  <span>PDF</span>
                 </button>
               </div>
             </div>
@@ -3098,6 +3213,159 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
           </div>
         </div>
       )}
+
+      {/* MODAL: Attendance PDF / Print Report Preview */}
+      {showAttendancePdfModal && (() => {
+        const { classLabel, counts, rows } = buildAttendanceExportData();
+        const madrasaDisplayName = madrasa?.name || `Madrasa ${normalizedMadrasaCode}`;
+        const markedByDisplay = isSubstituteMode
+          ? `${currentUsthad?.name || 'Class Usthad'} (Substitute)`
+          : (substituteMarkersForDate.length > 0
+              ? `${currentUsthad?.name || 'Class Usthad'} • Substitute: ${substituteMarkersForDate.join(', ')}`
+              : (currentUsthad?.name || 'Class Usthad'));
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs print:static print:p-0 print:bg-white"
+            onClick={() => setShowAttendancePdfModal(false)}
+          >
+            <div
+              id="attendance-print-report"
+              role="dialog"
+              aria-label="Attendance PDF Report"
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 print:max-h-none print:overflow-visible print:shadow-none print:border-none print:rounded-none"
+            >
+              {/* Report Header */}
+              <div className="bg-gradient-to-r from-[#071326] via-[#042F24] to-[#064E3B] text-white p-5 sm:p-6 rounded-t-3xl print:rounded-none flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-[#22C55E]">
+                    SMART ROOM • Attendance Report
+                  </div>
+                  <h3 className="text-lg sm:text-xl font-black tracking-tight mt-0.5">{madrasaDisplayName}</h3>
+                  <p className="text-xs text-emerald-100/85 mt-0.5 font-mono">
+                    Code: {normalizedMadrasaCode} • {classLabel} • Date: {attDate}
+                  </p>
+                  <p className="text-[11px] text-slate-300 mt-1">
+                    Marked By: <strong className="text-white">{markedByDisplay}</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close Attendance PDF Report"
+                  onClick={() => setShowAttendancePdfModal(false)}
+                  className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer print:hidden"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 sm:p-6 space-y-5">
+                {/* Summary Counts */}
+                <div className="grid grid-cols-3 sm:grid-cols-7 gap-2 text-center">
+                  {[
+                    { label: 'Total', val: counts.Total, cls: 'bg-slate-100 text-slate-900 border-slate-200' },
+                    { label: 'Present', val: counts.Present, cls: 'bg-emerald-50 text-[#064E3B] border-emerald-200' },
+                    { label: 'Absent', val: counts.Absent, cls: 'bg-red-50 text-red-700 border-red-200' },
+                    { label: 'Late', val: counts.Late, cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+                    { label: 'Excused', val: counts.Excused, cls: 'bg-blue-50 text-blue-800 border-blue-200' },
+                    { label: 'Leave', val: counts.Leave, cls: 'bg-purple-50 text-purple-800 border-purple-200' },
+                    { label: 'Sick', val: counts.Sick, cls: 'bg-orange-50 text-orange-800 border-orange-200' }
+                  ].map(stat => (
+                    <div key={stat.label} className={`p-2 rounded-xl border ${stat.cls}`}>
+                      <div className="text-[10px] font-bold uppercase tracking-wide opacity-80">{stat.label}</div>
+                      <div className="text-base sm:text-lg font-black mt-0.5">{stat.val}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {counts.Unmarked > 0 && (
+                  <div className="text-[11px] text-slate-500 font-semibold">
+                    Unmarked Students: <strong className="text-slate-800">{counts.Unmarked}</strong>
+                  </div>
+                )}
+
+                {/* Attendance Table */}
+                {rows.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-8 text-center border border-dashed border-slate-200 rounded-2xl">
+                    No approved students enrolled in {classLabel}.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] uppercase tracking-wider">
+                          <th className="py-2.5 px-3 font-extrabold">Roll #</th>
+                          <th className="py-2.5 px-3 font-extrabold">Student Name</th>
+                          <th className="py-2.5 px-3 font-extrabold">Gender</th>
+                          <th className="py-2.5 px-3 font-extrabold">Status</th>
+                          <th className="py-2.5 px-3 font-extrabold">Details</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {rows.map(r => (
+                          <tr key={r.id} className="hover:bg-slate-50/60">
+                            <td className="py-2.5 px-3 font-mono font-bold text-slate-700">#{r.roll_number}</td>
+                            <td className="py-2.5 px-3 font-bold text-slate-900">{r.name}</td>
+                            <td className="py-2.5 px-3 text-slate-600">{r.gender}</td>
+                            <td className="py-2.5 px-3">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                                  r.status === 'Present'
+                                    ? 'bg-emerald-100 text-[#064E3B] border-emerald-200'
+                                    : r.status === 'Absent'
+                                      ? 'bg-red-100 text-red-700 border-red-200'
+                                      : r.status === 'Late'
+                                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                                        : r.status === 'Unmarked'
+                                          ? 'bg-slate-100 text-slate-500 border-slate-200'
+                                          : 'bg-blue-100 text-blue-800 border-blue-200'
+                                }`}
+                              >
+                                {r.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-500 text-[11px]">
+                              {[r.arrivalTime ? `Arrived ${r.arrivalTime}` : '', r.note].filter(Boolean).join(' • ') || '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Modal Action Buttons */}
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 print:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setShowAttendancePdfModal(false)}
+                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadAttendanceCsv}
+                    className="px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#064E3B] border border-emerald-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrintAttendancePdf}
+                    className="px-4 py-2 rounded-xl bg-[#064E3B] hover:bg-[#042F24] text-white font-bold text-xs shadow-sm flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-[#22C55E]" />
+                    <span>Print / Save as PDF</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Mobile Fixed 5-Item Bottom Navigation Bar (Zero Horizontal Scroll) */}
       <nav
