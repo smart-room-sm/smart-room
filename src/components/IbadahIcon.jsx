@@ -1,9 +1,10 @@
 import React from 'react';
 
 /**
- * Clean, minimal Lucide-matched outline line icon depicting a child/person raising a hand.
- * Uses uniform stroke width (2px), round caps/joins, and stroke="currentColor" with no fills
- * so it inherits active/inactive colors identically across all nav bars, cards, and headers.
+ * Clean, minimal Lucide-matched outline line icon depicting a child sitting
+ * and raising both hands in dua/prayer.
+ * Uses uniform 2px stroke weight, round caps/joins, and stroke="currentColor"
+ * with no solid fills so it matches Home, Homework, Attendance, and Menu icons.
  */
 export default function IbadahIcon({ className = 'w-5 h-5', ...props }) {
   return (
@@ -22,12 +23,13 @@ export default function IbadahIcon({ className = 'w-5 h-5', ...props }) {
       {...props}
     >
       {/* Head */}
-      <circle cx="11" cy="6" r="2.5" />
-      {/* Left side, shoulder, and raised right arm */}
-      <path d="M6 20.5v-4.5a4 4 0 0 1 4-4h2c3.5 0 6-2.5 6-6V3.5" />
-      {/* Inner torso strokes */}
-      <path d="M9 16.5v4" />
-      <path d="M14 14.5v6" />
+      <circle cx="12" cy="5.75" r="2.25" />
+      {/* Both hands raised upward in dua */}
+      <path d="M5.5 5.5C5.5 9.5 6.8 11.5 9.5 11.5h5c2.7 0 4-2 4-6" />
+      {/* Sitting torso and folded legs */}
+      <path d="M9.5 11.5v4.2l-3.2 2.4c-.9.7-.4 2.1.7 2.1h10c1.1 0 1.6-1.4.7-2.1l-3.2-2.4v-4.2" />
+      {/* Seated lap line */}
+      <path d="M9.5 16.2c1.6.9 3.4.9 5 0" />
     </svg>
   );
 }
