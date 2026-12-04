@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import Avatar from '../Avatar';
 import MarkCardModal from '../MarkCardModal';
 import RankPosterModal from '../RankPosterModal';
+import IbadahIcon from '../IbadahIcon';
 import {
   Award, Plus, Trophy, Save, Trash2, BookOpen,
   Bell, Send, Settings, Download, Printer, Share2,
-  Check, Heart, Eye
+  Check, Eye
 } from 'lucide-react';
 import {
   isSameClassAndDivision,
@@ -451,7 +452,7 @@ export function AdminIbadahRankingView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-lg font-black text-slate-900 flex items-center gap-2">
-              <Heart className="w-5 h-5 text-rose-500" />
+              <IbadahIcon className="w-5 h-5 text-[#064E3B] shrink-0" />
               <span>Ibadah & Performance Rankings</span>
             </h3>
             <p className="text-xs text-slate-500">{rankings.startDate} to {rankings.endDate} • Real-time Firestore leaderboard</p>

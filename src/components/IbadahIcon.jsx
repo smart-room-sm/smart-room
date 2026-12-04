@@ -1,33 +1,31 @@
 import React from 'react';
 
 /**
- * Clean, minimal Lucide-matched outline line icon depicting a kneeling/sitting
- * person raising their hands in dua/ibadah.
- * Uses uniform 2px stroke weight, round caps/joins, and stroke="currentColor"
- * with no solid fills so it harmonizes with Home, Homework, Attendance, and Menu.
+ * Clean, crisp vector SVG line icon for Ibadah depicting a kneeling/praying figure
+ * raising hands in dua (hollow circular ring head above kneeling body contour).
+ * Built on viewBox="0 0 48 48" with strokeWidth="4" (exact visual parity with 24x24
+ * Lucide 2px stroke icons) and stroke="currentColor" for theme/state inheritance.
  */
 export default function IbadahIcon({ className = 'w-5 h-5', ...props }) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
+      viewBox="0 0 48 48"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2"
+      strokeWidth="4"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
       className={className}
       {...props}
     >
-      {/* Head */}
-      <circle cx="10.75" cy="5.5" r="2.5" />
-      {/* Kneeling leg, back, shoulder, and bent arm raised in dua */}
-      <path d="M5.75 20.25h8.75a1.75 1.75 0 0 0 0-3.5h-4.25a2 2 0 0 1-2-2V12.5a2.25 2.25 0 0 1 2.25-2.25h.75c.85 0 1.45.55 1.95 1.55L15 15l3.25-3.25" />
-      {/* Front torso line */}
-      <path d="M12.25 11.2v4.2" />
+      {/* Hollow circular ring head */}
+      <circle cx="23" cy="11" r="6" />
+      {/* Kneeling posture, shoulder curve, and raised/angled arm */}
+      <path d="M11 42.5h21a3.5 3.5 0 0 0 0-7H20a3.5 3.5 0 0 1-3.5-3.5v-5.5a4 4 0 0 1 4-4h2.2c2 0 3.3 1 4.4 3L31.5 32l7-7" />
+      {/* Vertical front torso contour */}
+      <path d="M25 23.5V31" />
     </svg>
   );
 }
