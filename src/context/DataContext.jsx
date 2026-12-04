@@ -771,6 +771,37 @@ export function DataProvider({ children }) {
     }
   };
 
+  const removeTeacherClass = async (teacherId, targetClass) => {
+    try {
+      const targetTeacher = teachers.find(t => t.id === teacherId);
+      const normClass = normalizeClassStr(targetClass?.class_name);
+      const normDiv = normalizeDivisionStr(targetClass?.division);
+      if (!normClass) {
+        return { success: false, error: 'Invalid class' };
+      }
+
+      const existingClasses = Array.isArray(targetTeacher?.classes) ? targetTeacher.classes : [];
+      const nextClasses = existingClasses.filter(c =>
+        !isSameClassAndDivision(c?.class_name, c?.division, normClass, normDiv)
+      );
+
+      await updateDoc(doc(db, 'teachers', teacherId), {
+        classes: nextClasses,
+        updated_at: new Date().toISOString()
+      });
+      showToast(`${formatClassDivisionLabel(normClass, normDiv)} removed from your classes.`);
+      return {
+        success: true,
+        classes: nextClasses,
+        removedClass: { class_name: normClass, division: normDiv }
+      };
+    } catch (err) {
+      console.error('Failed removing class from Usthad:', err);
+      showToast(`Failed removing class: ${err.message}`, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
   const updateStudentPhoto = async (studentId, photoBase64) => {
     try {
       await updateDoc(doc(db, 'students', studentId), {
@@ -1042,6 +1073,7 @@ export function DataProvider({ children }) {
         removeTeacher,
         updateTeacherPhoto,
         addTeacherClass,
+        removeTeacherClass,
         registerStudent,
         approveStudent,
         rejectStudent,

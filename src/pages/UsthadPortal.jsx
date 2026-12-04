@@ -64,6 +64,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     updateFeePayment,
     updateTeacherPhoto,
     addTeacherClass,
+    removeTeacherClass,
     recordTeacherCheckInOut,
     addDiaryEntry,
     deleteDiaryEntry,
@@ -90,27 +91,31 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   const [addClassName, setAddClassName] = useState('Class 1');
   const [addClassDivision, setAddClassDivision] = useState('A');
   const [addingClass, setAddingClass] = useState(false);
-  const [pendingAddedClassKey, setPendingAddedClassKey] = useState(null);
+  const [classToRemove, setClassToRemove] = useState(null);
+  const [removingClass, setRemovingClass] = useState(false);
+  const [pendingSwitchClassKey, setPendingSwitchClassKey] = useState(null);
   const activeClass = hasAssignedClasses ? (assignedClasses[selectedClassIndex] || assignedClasses[0]) : null;
 
-  // Automatically switch active class window once newly added class lands in Firestore listener
+  const toClassKey = (clsObj) =>
+    clsObj && normalizeClassStr(clsObj.class_name)
+      ? `${normalizeClassStr(clsObj.class_name).toLowerCase()}___${normalizeDivisionStr(clsObj.division).toLowerCase()}`
+      : null;
+
+  // Automatically lock active class index once added/removed classes land in Firestore listener
   useEffect(() => {
-    if (!pendingAddedClassKey || !Array.isArray(currentUsthad?.classes)) return;
-    const idx = currentUsthad.classes.findIndex(c => {
-      if (!c) return false;
-      const k = `${normalizeClassStr(c.class_name).toLowerCase()}___${normalizeDivisionStr(c.division).toLowerCase()}`;
-      return k === pendingAddedClassKey;
-    });
+    if (!pendingSwitchClassKey || !Array.isArray(currentUsthad?.classes)) return;
+    const validClasses = currentUsthad.classes.filter(c => c && normalizeClassStr(c.class_name));
+    const idx = validClasses.findIndex(c => toClassKey(c) === pendingSwitchClassKey);
     if (idx !== -1) {
       setSelectedClassIndex(idx);
       setAttProxyClassKey(null);
-      setPendingAddedClassKey(null);
+      setPendingSwitchClassKey(null);
     }
-  }, [pendingAddedClassKey, currentUsthad?.classes]);
+  }, [pendingSwitchClassKey, currentUsthad?.classes]);
 
-  // Close custom class dropdowns on outside click or Escape key
+  // Close custom class dropdowns / modals on outside click or Escape key
   useEffect(() => {
-    if (!classDropdownOpen && !attClassDropdownOpen && !showAddClassModal) return;
+    if (!classDropdownOpen && !attClassDropdownOpen && !showAddClassModal && !classToRemove) return;
     const handlePointerDown = (e) => {
       if (classDropdownOpen && classDropdownRef.current && !classDropdownRef.current.contains(e.target)) {
         setClassDropdownOpen(false);
@@ -123,7 +128,8 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
       if (e.key === 'Escape') {
         setClassDropdownOpen(false);
         setAttClassDropdownOpen(false);
-        setShowAddClassModal(false);
+        if (!addingClass) setShowAddClassModal(false);
+        if (!removingClass) setClassToRemove(null);
       }
     };
     document.addEventListener('pointerdown', handlePointerDown);
@@ -132,7 +138,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [classDropdownOpen, attClassDropdownOpen, showAddClassModal]);
+  }, [classDropdownOpen, attClassDropdownOpen, showAddClassModal, addingClass, classToRemove, removingClass]);
 
   // Main navigation sections & Menu notification seen-state
   const [activeSection, setActiveSectionState] = useState('home'); // 'home' | 'roster' | 'attendance' | 'ibadah' | 'homework' | 'leaves' | 'diary' | 'exams' | 'ranking' | 'fees' | 'checkin'
@@ -184,24 +190,29 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     e.target.value = '';
   };
 
-  // Switch Account (preserves saved profile card in Welcome Back while clearing auto-entry)
-  const handleSwitchAccount = () => {
-    const currMad = (madrasaCode || '').trim().toUpperCase();
-    if (currentUsthad && !isSadarViewing) {
-      upsertSavedSession({
+  const syncUsthadSavedSession = (classesList, makeActive = true) => {
+    if (!currentUsthad || isSadarViewing) return;
+    upsertSavedSession(
+      {
         role: 'usthad',
-        madrasaCode: currMad,
-        madrasaName: madrasa?.name || `Madrasa ${currMad}`,
+        madrasaCode: normalizedMadrasaCode,
+        madrasaName: madrasa?.name || `Madrasa ${normalizedMadrasaCode}`,
         recordId: currentUsthad.id,
         name: currentUsthad.name,
         phone: currentUsthad.phone,
         photo_url: currentUsthad.photo_url || null,
-        classes: currentUsthad.classes || [],
+        classes: Array.isArray(classesList) ? classesList : (currentUsthad.classes || []),
         status: isRecordApproved(currentUsthad) ? 'approved' : 'pending',
         approved: isRecordApproved(currentUsthad)
-      }, false);
-    }
-    clearActiveUserSession(currMad);
+      },
+      makeActive
+    );
+  };
+
+  // Switch Account (preserves saved profile card in Welcome Back while clearing auto-entry)
+  const handleSwitchAccount = () => {
+    syncUsthadSavedSession(currentUsthad?.classes || [], false);
+    clearActiveUserSession(normalizedMadrasaCode);
     if (onNavigate) {
       onNavigate({ view: 'join', madrasaCode, isJoin: true, fromSuperAdmin: false });
     } else {
@@ -368,25 +379,9 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
         isSameClassAndDivision(c.class_name, c.division, addedCls.class_name, addedCls.division)
       );
 
-      if (!isSadarViewing) {
-        upsertSavedSession(
-          {
-            role: 'usthad',
-            madrasaCode: normalizedMadrasaCode,
-            madrasaName: madrasa?.name || `Madrasa ${normalizedMadrasaCode}`,
-            recordId: currentUsthad.id,
-            name: currentUsthad.name,
-            phone: currentUsthad.phone,
-            photo_url: currentUsthad.photo_url || null,
-            classes: updatedClasses,
-            status: isRecordApproved(currentUsthad) ? 'approved' : 'pending',
-            approved: isRecordApproved(currentUsthad)
-          },
-          true
-        );
-      }
+      syncUsthadSavedSession(updatedClasses, true);
 
-      setPendingAddedClassKey(targetKey);
+      setPendingSwitchClassKey(targetKey);
       if (localMatchIdx >= 0) {
         setSelectedClassIndex(localMatchIdx);
       }
@@ -396,6 +391,59 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
       setShowAddClassModal(false);
     } finally {
       setAddingClass(false);
+    }
+  };
+
+  const openRemoveClassConfirm = (clsObj, idx) => {
+    setClassDropdownOpen(false);
+    setClassToRemove({
+      cls: clsObj,
+      idx,
+      label: formatClassDivisionLabel(clsObj.class_name, clsObj.division)
+    });
+  };
+
+  const handleConfirmRemoveClass = async () => {
+    if (!currentUsthad || !classToRemove || removingClass) return;
+    setRemovingClass(true);
+    try {
+      const removedCls = classToRemove.cls;
+      const removedWasActive = activeClass
+        ? isSameClassAndDivision(activeClass.class_name, activeClass.division, removedCls.class_name, removedCls.division)
+        : false;
+      const prevActiveKey = activeClass ? toClassKey(activeClass) : null;
+
+      const res = await removeTeacherClass(currentUsthad.id, removedCls);
+      if (!res?.success) return;
+
+      const updatedClasses = Array.isArray(res.classes) ? res.classes : [];
+      const remainingValid = updatedClasses.filter(c => c && normalizeClassStr(c.class_name));
+
+      syncUsthadSavedSession(updatedClasses, true);
+
+      if (remainingValid.length === 0) {
+        setPendingSwitchClassKey(null);
+        setSelectedClassIndex(0);
+      } else if (removedWasActive) {
+        const nextIdx = Math.min(classToRemove.idx, remainingValid.length - 1);
+        const nextClass = remainingValid[nextIdx] || remainingValid[0];
+        setPendingSwitchClassKey(toClassKey(nextClass));
+        setSelectedClassIndex(nextIdx);
+      } else if (prevActiveKey) {
+        const preservedIdx = remainingValid.findIndex(c => toClassKey(c) === prevActiveKey);
+        if (preservedIdx >= 0) {
+          setPendingSwitchClassKey(prevActiveKey);
+          setSelectedClassIndex(preservedIdx);
+        } else {
+          setPendingSwitchClassKey(toClassKey(remainingValid[0]));
+          setSelectedClassIndex(0);
+        }
+      }
+
+      setAttProxyClassKey(null);
+      setClassToRemove(null);
+    } finally {
+      setRemovingClass(false);
     }
   };
   const attActiveClass = isSubstituteMode ? selectedOtherClass : activeClass;
@@ -1363,7 +1411,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                     <div
                       role="listbox"
                       aria-label="Assigned Teaching Classes"
-                      className="absolute left-0 md:left-auto md:right-0 top-full mt-2 min-w-[210px] sm:min-w-[228px] rounded-2xl bg-[#071326] border border-emerald-500/35 shadow-2xl shadow-black/50 p-1.5 z-50 ring-1 ring-white/10"
+                      className="absolute left-0 md:left-auto md:right-0 top-full mt-2 min-w-[232px] sm:min-w-[254px] rounded-2xl bg-[#071326] border border-emerald-500/35 shadow-2xl shadow-black/50 p-1.5 z-50 ring-1 ring-white/10"
                     >
                       <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300/75 border-b border-white/10 mb-1">
                         Assigned Classes
@@ -1379,39 +1427,52 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                               isSameClassAndDivision(st.class_name, st.division, cls.class_name, cls.division)
                             ).length;
                             return (
-                              <button
-                                key={idx}
-                                type="button"
-                                role="option"
-                                aria-selected={isSelected}
-                                onClick={() => {
-                                  setSelectedClassIndex(idx);
-                                  setAttProxyClassKey(null);
-                                  setClassDropdownOpen(false);
-                                }}
-                                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer text-left ${
-                                  isSelected
-                                    ? 'bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/40'
-                                    : 'text-slate-100 hover:bg-white/10 hover:text-white border border-transparent'
-                                }`}
-                              >
-                                <span className="flex items-center gap-2 min-w-0">
-                                  <BookOpen
-                                    className={`w-3.5 h-3.5 shrink-0 ${
-                                      isSelected ? 'text-[#22C55E]' : 'text-emerald-400/70'
-                                    }`}
-                                  />
-                                  <span className="truncate">{label}</span>
-                                </span>
-                                <span className="flex items-center gap-1.5 shrink-0">
-                                  {pendingForCls > 0 && (
-                                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black leading-none">
-                                      {pendingForCls}
-                                    </span>
-                                  )}
-                                  {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-[#22C55E]" />}
-                                </span>
-                              </button>
+                              <div key={idx} className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => {
+                                    setSelectedClassIndex(idx);
+                                    setAttProxyClassKey(null);
+                                    setClassDropdownOpen(false);
+                                  }}
+                                  className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer text-left ${
+                                    isSelected
+                                      ? 'bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/40'
+                                      : 'text-slate-100 hover:bg-white/10 hover:text-white border border-transparent'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <BookOpen
+                                      className={`w-3.5 h-3.5 shrink-0 ${
+                                        isSelected ? 'text-[#22C55E]' : 'text-emerald-400/70'
+                                      }`}
+                                    />
+                                    <span className="truncate">{label}</span>
+                                  </span>
+                                  <span className="flex items-center gap-1.5 shrink-0">
+                                    {pendingForCls > 0 && (
+                                      <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black leading-none">
+                                        {pendingForCls}
+                                      </span>
+                                    )}
+                                    {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-[#22C55E]" />}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  title={`Remove ${label}`}
+                                  aria-label={`Remove ${label}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openRemoveClassConfirm(cls, idx);
+                                  }}
+                                  className="p-2 rounded-xl text-slate-400 hover:text-red-400 hover:bg-red-500/15 transition shrink-0 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             );
                           })
                         )}
@@ -3633,6 +3694,21 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
           </div>
         </div>
       )}
+
+      {/* Confirmation Guard Modal for Assigned Class Removal */}
+      <ConfirmRemoveModal
+        isOpen={!!classToRemove}
+        title="Remove Assigned Class"
+        message={
+          classToRemove
+            ? `Remove ${classToRemove.label} from your assigned classes?`
+            : ''
+        }
+        confirmLabel="Confirm"
+        loading={removingClass}
+        onCancel={() => { if (!removingClass) setClassToRemove(null); }}
+        onConfirm={handleConfirmRemoveClass}
+      />
 
       {/* Mobile Fixed 5-Item Bottom Navigation Bar (Zero Horizontal Scroll) */}
       <nav
