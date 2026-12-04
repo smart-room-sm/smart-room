@@ -13,6 +13,7 @@ import {
 } from '../lib/firebase';
 import {
   computeDailyIbadahMetrics,
+  formatClassDivisionLabel,
   isSameClassAndDivision,
   normalizeClassStr,
   normalizeDivisionStr
@@ -722,7 +723,7 @@ export function DataProvider({ children }) {
     }
   };
 
-  // 8. Profile Photos
+  // 8. Profile Photos & Class Assignments
   const updateTeacherPhoto = async (teacherId, photoBase64) => {
     try {
       await updateDoc(doc(db, 'teachers', teacherId), {
@@ -733,6 +734,39 @@ export function DataProvider({ children }) {
       return { success: true };
     } catch (err) {
       showToast(`Failed saving photo: ${err.message}`, 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  const addTeacherClass = async (teacherId, newClass) => {
+    try {
+      const targetTeacher = teachers.find(t => t.id === teacherId);
+      const normClass = normalizeClassStr(newClass?.class_name);
+      const normDiv = normalizeDivisionStr(newClass?.division);
+      if (!normClass) {
+        showToast('Please select a valid class.', 'error');
+        return { success: false, error: 'Invalid class' };
+      }
+
+      const existingClasses = Array.isArray(targetTeacher?.classes) ? targetTeacher.classes : [];
+      const alreadyAssigned = existingClasses.some(c =>
+        isSameClassAndDivision(c?.class_name, c?.division, normClass, normDiv)
+      );
+      if (alreadyAssigned) {
+        showToast(`${formatClassDivisionLabel(normClass, normDiv)} is already in your classes.`, 'error');
+        return { success: false, alreadyExists: true };
+      }
+
+      const nextClasses = [...existingClasses, { class_name: normClass, division: normDiv }];
+      await updateDoc(doc(db, 'teachers', teacherId), {
+        classes: nextClasses,
+        updated_at: new Date().toISOString()
+      });
+      showToast(`${formatClassDivisionLabel(normClass, normDiv)} added to your classes!`);
+      return { success: true, classes: nextClasses, addedClass: { class_name: normClass, division: normDiv } };
+    } catch (err) {
+      console.error('Failed adding class to Usthad:', err);
+      showToast(`Failed adding class: ${err.message}`, 'error');
       return { success: false, error: err.message };
     }
   };
@@ -1007,6 +1041,7 @@ export function DataProvider({ children }) {
         rejectUsthad,
         removeTeacher,
         updateTeacherPhoto,
+        addTeacherClass,
         registerStudent,
         approveStudent,
         rejectStudent,

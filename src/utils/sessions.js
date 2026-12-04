@@ -129,6 +129,7 @@ function sanitizeProfileEntry(entry) {
     name: entry.name || (entry.role === 'superadmin' ? 'Main Admin' : 'User'),
     phone: entry.phone || '',
     photo_url: entry.photo_url || null,
+    ...(Array.isArray(entry.classes) ? { classes: entry.classes } : {}),
     status: normalizedStatus,
     approved: normalizedStatus === 'approved',
     updatedAt: entry.updatedAt || new Date().toISOString()
@@ -164,6 +165,7 @@ export function readAllSavedSessions() {
           ...top,
           madrasaName: clean.madrasaName || existing.madrasaName,
           photo_url: clean.photo_url || existing.photo_url,
+          ...(clean.classes || existing.classes ? { classes: clean.classes || existing.classes } : {}),
           status: finalApproved ? 'approved' : top.status,
           approved: finalApproved,
           updatedAt: newerTimestamp || top.updatedAt

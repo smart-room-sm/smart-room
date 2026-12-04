@@ -63,6 +63,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     createFee,
     updateFeePayment,
     updateTeacherPhoto,
+    addTeacherClass,
     recordTeacherCheckInOut,
     addDiaryEntry,
     deleteDiaryEntry,
@@ -85,11 +86,31 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
   const classDropdownRef = useRef(null);
   const [attClassDropdownOpen, setAttClassDropdownOpen] = useState(false);
   const attClassDropdownRef = useRef(null);
+  const [showAddClassModal, setShowAddClassModal] = useState(false);
+  const [addClassName, setAddClassName] = useState('Class 1');
+  const [addClassDivision, setAddClassDivision] = useState('A');
+  const [addingClass, setAddingClass] = useState(false);
+  const [pendingAddedClassKey, setPendingAddedClassKey] = useState(null);
   const activeClass = hasAssignedClasses ? (assignedClasses[selectedClassIndex] || assignedClasses[0]) : null;
+
+  // Automatically switch active class window once newly added class lands in Firestore listener
+  useEffect(() => {
+    if (!pendingAddedClassKey || !Array.isArray(currentUsthad?.classes)) return;
+    const idx = currentUsthad.classes.findIndex(c => {
+      if (!c) return false;
+      const k = `${normalizeClassStr(c.class_name).toLowerCase()}___${normalizeDivisionStr(c.division).toLowerCase()}`;
+      return k === pendingAddedClassKey;
+    });
+    if (idx !== -1) {
+      setSelectedClassIndex(idx);
+      setAttProxyClassKey(null);
+      setPendingAddedClassKey(null);
+    }
+  }, [pendingAddedClassKey, currentUsthad?.classes]);
 
   // Close custom class dropdowns on outside click or Escape key
   useEffect(() => {
-    if (!classDropdownOpen && !attClassDropdownOpen) return;
+    if (!classDropdownOpen && !attClassDropdownOpen && !showAddClassModal) return;
     const handlePointerDown = (e) => {
       if (classDropdownOpen && classDropdownRef.current && !classDropdownRef.current.contains(e.target)) {
         setClassDropdownOpen(false);
@@ -102,6 +123,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
       if (e.key === 'Escape') {
         setClassDropdownOpen(false);
         setAttClassDropdownOpen(false);
+        setShowAddClassModal(false);
       }
     };
     document.addEventListener('pointerdown', handlePointerDown);
@@ -110,7 +132,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [classDropdownOpen, attClassDropdownOpen]);
+  }, [classDropdownOpen, attClassDropdownOpen, showAddClassModal]);
 
   // Main navigation sections & Menu notification seen-state
   const [activeSection, setActiveSectionState] = useState('home'); // 'home' | 'roster' | 'attendance' | 'ibadah' | 'homework' | 'leaves' | 'diary' | 'exams' | 'ranking' | 'fees' | 'checkin'
@@ -174,6 +196,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
         name: currentUsthad.name,
         phone: currentUsthad.phone,
         photo_url: currentUsthad.photo_url || null,
+        classes: currentUsthad.classes || [],
         status: isRecordApproved(currentUsthad) ? 'approved' : 'pending',
         approved: isRecordApproved(currentUsthad)
       }, false);
@@ -283,6 +306,98 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
     ? otherAttendanceClasses.find(c => c.key === effectiveAttProxyClassKey) || null
     : null;
   const isSubstituteMode = !!selectedOtherClass;
+
+  const STANDARD_ADD_CLASSES = [
+    'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5',
+    'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', '+1', '+2'
+  ];
+  const ADDABLE_DIVISION_OPTIONS = ['A', 'B', 'C', 'D', 'None'];
+  const addableClassOptions = Array.from(
+    new Set([
+      ...STANDARD_ADD_CLASSES,
+      ...otherAttendanceClasses.map(c => c.class_name).filter(Boolean)
+    ])
+  );
+
+  const openAddClassModal = () => {
+    setClassDropdownOpen(false);
+    if (otherAttendanceClasses.length > 0) {
+      setAddClassName(otherAttendanceClasses[0].class_name);
+      setAddClassDivision(otherAttendanceClasses[0].division || 'None');
+    } else {
+      let defaultCls = addableClassOptions[0] || 'Class 1';
+      let defaultDiv = 'A';
+      outer: for (const clsOpt of addableClassOptions) {
+        for (const divOpt of ADDABLE_DIVISION_OPTIONS) {
+          const candKey = `${normalizeClassStr(clsOpt).toLowerCase()}___${normalizeDivisionStr(divOpt).toLowerCase()}`;
+          if (!myClassKeySet.has(candKey)) {
+            defaultCls = clsOpt;
+            defaultDiv = divOpt;
+            break outer;
+          }
+        }
+      }
+      setAddClassName(defaultCls);
+      setAddClassDivision(defaultDiv);
+    }
+    setShowAddClassModal(true);
+  };
+
+  const normalizedAddCandidateKey = `${normalizeClassStr(addClassName).toLowerCase()}___${normalizeDivisionStr(addClassDivision).toLowerCase()}`;
+  const isCandidateAlreadyAssigned = myClassKeySet.has(normalizedAddCandidateKey);
+
+  const handleConfirmAddClass = async (e) => {
+    e?.preventDefault();
+    if (!currentUsthad || addingClass || !addClassName) return;
+    setAddingClass(true);
+    try {
+      const res = await addTeacherClass(currentUsthad.id, {
+        class_name: addClassName,
+        division: addClassDivision || 'None'
+      });
+      if (!res?.success) return;
+
+      const addedCls = res.addedClass || {
+        class_name: normalizeClassStr(addClassName),
+        division: normalizeDivisionStr(addClassDivision || 'None')
+      };
+      const targetKey = `${normalizeClassStr(addedCls.class_name).toLowerCase()}___${normalizeDivisionStr(addedCls.division).toLowerCase()}`;
+
+      const updatedClasses = Array.isArray(res.classes) ? res.classes : (currentUsthad.classes || []);
+      const localMatchIdx = updatedClasses.findIndex(c =>
+        isSameClassAndDivision(c.class_name, c.division, addedCls.class_name, addedCls.division)
+      );
+
+      if (!isSadarViewing) {
+        upsertSavedSession(
+          {
+            role: 'usthad',
+            madrasaCode: normalizedMadrasaCode,
+            madrasaName: madrasa?.name || `Madrasa ${normalizedMadrasaCode}`,
+            recordId: currentUsthad.id,
+            name: currentUsthad.name,
+            phone: currentUsthad.phone,
+            photo_url: currentUsthad.photo_url || null,
+            classes: updatedClasses,
+            status: isRecordApproved(currentUsthad) ? 'approved' : 'pending',
+            approved: isRecordApproved(currentUsthad)
+          },
+          true
+        );
+      }
+
+      setPendingAddedClassKey(targetKey);
+      if (localMatchIdx >= 0) {
+        setSelectedClassIndex(localMatchIdx);
+      }
+      setAttProxyClassKey(null);
+      setShowMenuDrawer(false);
+      setActiveSection('home');
+      setShowAddClassModal(false);
+    } finally {
+      setAddingClass(false);
+    }
+  };
   const attActiveClass = isSubstituteMode ? selectedOtherClass : activeClass;
   const attStudents = isSubstituteMode
     ? (attActiveClass
@@ -1253,7 +1368,7 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                       <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300/75 border-b border-white/10 mb-1">
                         Assigned Classes
                       </div>
-                      <div className="space-y-0.5 max-h-64 overflow-y-auto">
+                      <div className="space-y-0.5 max-h-48 overflow-y-auto">
                         {assignedClasses.length === 0 ? (
                           <div className="px-3 py-2 text-xs text-slate-300">No classes assigned yet</div>
                         ) : (
@@ -1300,6 +1415,16 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
                             );
                           })
                         )}
+                      </div>
+                      <div className="border-t border-white/10 mt-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={openAddClassModal}
+                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-[#22C55E] hover:bg-[#22C55E]/15 border border-transparent hover:border-[#22C55E]/35 transition cursor-pointer text-left"
+                        >
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span>Add Another Class</span>
+                        </button>
                       </div>
                     </div>
                   )}
@@ -3370,6 +3495,144 @@ export default function UsthadPortal({ madrasaCode, teacherId, isSadarViewing, o
           </div>
         );
       })()}
+
+      {/* Add Another Class Modal */}
+      {showAddClassModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => { if (!addingClass) setShowAddClassModal(false); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-another-class-title"
+            className="w-full max-w-md rounded-2xl bg-[#071326] text-white border border-emerald-500/35 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#22C55E]/15 border border-[#22C55E]/40 flex items-center justify-center text-[#22C55E]">
+                  <BookOpen className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 id="add-another-class-title" className="text-sm font-extrabold text-white">
+                    Add Another Class
+                  </h3>
+                  <p className="text-[11px] text-emerald-200/80">
+                    Add a class from {madrasa?.name || normalizedMadrasaCode} & switch directly to it
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={addingClass}
+                onClick={() => setShowAddClassModal(false)}
+                aria-label="Close modal"
+                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmAddClass} className="p-5 space-y-4">
+              {otherAttendanceClasses.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300/80 mb-2">
+                    Unassigned Active Madrasa Classes
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
+                    {otherAttendanceClasses.map(cls => {
+                      const picked =
+                        isSameClassAndDivision(cls.class_name, cls.division, addClassName, addClassDivision);
+                      return (
+                        <button
+                          key={cls.key}
+                          type="button"
+                          onClick={() => {
+                            setAddClassName(cls.class_name);
+                            setAddClassDivision(cls.division || 'None');
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                            picked
+                              ? 'bg-[#22C55E] text-slate-950 border-[#22C55E] shadow-sm'
+                              : 'bg-white/5 text-slate-100 border-white/15 hover:bg-white/10 hover:border-emerald-400/50'
+                          }`}
+                        >
+                          {cls.full_label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-emerald-200/80 mb-1.5">
+                    Class
+                  </label>
+                  <select
+                    value={addClassName}
+                    onChange={(e) => setAddClassName(e.target.value)}
+                    className="w-full rounded-xl bg-slate-900 border border-white/20 px-3 py-2.5 text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-[#22C55E]/50 cursor-pointer"
+                  >
+                    {addableClassOptions.map(clsOpt => (
+                      <option key={clsOpt} value={clsOpt} className="bg-slate-900 text-white">
+                        {clsOpt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-emerald-200/80 mb-1.5">
+                    Division
+                  </label>
+                  <select
+                    value={addClassDivision}
+                    onChange={(e) => setAddClassDivision(e.target.value)}
+                    className="w-full rounded-xl bg-slate-900 border border-white/20 px-3 py-2.5 text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-[#22C55E]/50 cursor-pointer"
+                  >
+                    {ADDABLE_DIVISION_OPTIONS.map(divOpt => (
+                      <option key={divOpt} value={divOpt} className="bg-slate-900 text-white">
+                        {divOpt === 'None' ? 'No Division' : `Div ${divOpt}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {isCandidateAlreadyAssigned && (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-200 text-xs font-semibold">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-300" />
+                  <span>
+                    {formatClassDivisionLabel(addClassName, addClassDivision)} is already in your assigned classes. Pick another class or division.
+                  </span>
+                </div>
+              )}
+
+              <div className="pt-1 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={addingClass}
+                  onClick={() => setShowAddClassModal(false)}
+                  className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-bold border border-white/15 transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={addingClass || isCandidateAlreadyAssigned}
+                  className="px-4 py-2 rounded-xl bg-[#22C55E] hover:bg-emerald-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{addingClass ? 'Adding...' : 'Add & Switch Class'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Fixed 5-Item Bottom Navigation Bar (Zero Horizontal Scroll) */}
       <nav
