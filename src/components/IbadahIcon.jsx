@@ -1,10 +1,10 @@
 import React from 'react';
 
 /**
- * Clean, minimal Lucide-matched outline line icon depicting a child sitting
- * and raising both hands in dua/prayer.
+ * Clean, minimal Lucide-matched outline line icon depicting a kneeling/sitting
+ * person raising their hands in dua/ibadah.
  * Uses uniform 2px stroke weight, round caps/joins, and stroke="currentColor"
- * with no solid fills so it matches Home, Homework, Attendance, and Menu icons.
+ * with no solid fills so it harmonizes with Home, Homework, Attendance, and Menu.
  */
 export default function IbadahIcon({ className = 'w-5 h-5', ...props }) {
   return (
@@ -23,13 +23,11 @@ export default function IbadahIcon({ className = 'w-5 h-5', ...props }) {
       {...props}
     >
       {/* Head */}
-      <circle cx="12" cy="5.75" r="2.25" />
-      {/* Both hands raised upward in dua */}
-      <path d="M5.5 5.5C5.5 9.5 6.8 11.5 9.5 11.5h5c2.7 0 4-2 4-6" />
-      {/* Sitting torso and folded legs */}
-      <path d="M9.5 11.5v4.2l-3.2 2.4c-.9.7-.4 2.1.7 2.1h10c1.1 0 1.6-1.4.7-2.1l-3.2-2.4v-4.2" />
-      {/* Seated lap line */}
-      <path d="M9.5 16.2c1.6.9 3.4.9 5 0" />
+      <circle cx="10.75" cy="5.5" r="2.5" />
+      {/* Kneeling leg, back, shoulder, and bent arm raised in dua */}
+      <path d="M5.75 20.25h8.75a1.75 1.75 0 0 0 0-3.5h-4.25a2 2 0 0 1-2-2V12.5a2.25 2.25 0 0 1 2.25-2.25h.75c.85 0 1.45.55 1.95 1.55L15 15l3.25-3.25" />
+      {/* Front torso line */}
+      <path d="M12.25 11.2v4.2" />
     </svg>
   );
 }
